@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import questgenerator.run.Mapper;
 
 /**
  * Every call QuestGenerator makes to Hal's Mapper's {@code halsmapper.places} contract (draft 0.5; release-1.0.md,
@@ -32,33 +33,11 @@ import java.util.UUID;
  * {@link #find} (QuestGenerator runs the same without Hal's Mapper: aliases that need it stay unfilled, and optional
  * ones let the quest take its plain road).
  *
- * <p>Answers come back in plain types ({@link Found}, {@link Answer}), so the rest of the adapter and its tests
- * don't need the API jar. Tests install a stand-in with {@code HalsMapperApi.install}, as the contract intends.
+ * <p>Answers come back in the core's types ({@link Mapper.Found}, {@link Mapper.Answer}), so the rest of the adapter
+ * and its tests don't need the API jar. Tests install a stand-in with {@code HalsMapperApi.install}, as the contract intends.
  */
-final class HalsMapperPlaces {
+final class HalsMapperPlaces implements Mapper {
     static final String CALLER = "Hledjolf:QuestGenerator";
-
-    /** A place Hal's Mapper found: where to stand, its kind, and its site reference (for words and routes). */
-    record Found(String world, int x, int y, int z, String kind, String site) {}
-
-    /**
-     * A poll's answer.
-     *
-     * @param status {@code pending}, {@code ok}, {@code none}, {@code notAvailable} or {@code failed}
-     * @param found  places, nearest first (a route's nodes in order); empty unless {@code ok}
-     * @param text   words, for a description
-     * @param reason why it failed, or null
-     * @param why    for {@code none}: {@code nothingMatched} or {@code notMappedYet} (contract 0.6), or null
-     */
-    record Answer(String status, List<Found> found, String text, String reason, String why) {
-        Answer(String status, List<Found> found, String text, String reason) {
-            this(status, found, text, reason, null);
-        }
-
-        boolean done() {
-            return !"pending".equals(status);
-        }
-    }
 
     private final Places places;
 
@@ -89,7 +68,8 @@ final class HalsMapperPlaces {
     }
 
     /** What this install answers: {@code sites}, {@code prefabs}, {@code nearest}, {@code route}, {@code markers}, {@code describe}. */
-    boolean can(String what) {
+    @Override
+    public boolean can(String what) {
         Capabilities c = places.capabilities();
         return switch (what) {
             case "sites" -> c.sites() != null && !c.sites().isEmpty();
@@ -98,12 +78,81 @@ final class HalsMapperPlaces {
             case "route" -> c.route();
             case "markers" -> c.markers();
             case "describe" -> c.describeSite() != null && !c.describeSite().isEmpty();
+            case "trail" -> listsTrail(c);
             default -> false;
         };
     }
 
+    /**
+     * Whether this Hal's Mapper's routes carry a {@code trail} (planned for its contract 1.1; 1.0 has none). Read by
+     * name, so this builds against the 1.0 API and picks the trail up the day a newer one ships it: a
+     * {@code trail()} capability that's true, or a list of capabilities naming {@code trail}.
+     */
+    static boolean listsTrail(Object c) {
+        if (c == null) return false;
+        try {
+            Object v = c.getClass().getMethod("trail").invoke(c);
+            if (v instanceof Boolean b) return b;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // not there
+        }
+        for (String name : new String[] {"features", "extras", "capabilities"}) {
+            try {
+                Object v = c.getClass().getMethod(name).invoke(c);
+                if (v instanceof java.util.Collection<?> l && l.contains("trail")) return true;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                // not there
+            }
+        }
+        return false;
+    }
+
+    /** A route result's {@code trail}, read by name (contract 1.1): each point a {@code Pos}, an {x, y, z} record or a map. */
+    static List<int[]> trailOf(Object route) {
+        List<int[]> out = new ArrayList<>();
+        Object v;
+        try {
+            v = route.getClass().getMethod("trail").invoke(route);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return out;
+        }
+        if (!(v instanceof List<?> l)) return out;
+        for (Object o : l) {
+            int[] p = point(o);
+            if (p != null) out.add(p);
+        }
+        return out;
+    }
+
+    static int[] point(Object o) {
+        if (o == null) return null;
+        if (o instanceof Pos p) return new int[] {p.x(), p.y(), p.z()};
+        if (o instanceof Map<?, ?> m) {
+            if (m.get("x") instanceof Number x && m.get("y") instanceof Number y && m.get("z") instanceof Number z) {
+                return new int[] {(int) Math.floor(x.doubleValue()), (int) Math.floor(y.doubleValue()), (int) Math.floor(z.doubleValue())};
+            }
+            return null;
+        }
+        try {
+            Object x = o.getClass().getMethod("x").invoke(o), y = o.getClass().getMethod("y").invoke(o), z = o.getClass().getMethod("z").invoke(o);
+            if (x instanceof Number a && y instanceof Number b && z instanceof Number c) {
+                return new int[] {(int) Math.floor(a.doubleValue()), (int) Math.floor(b.doubleValue()), (int) Math.floor(c.doubleValue())};
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // not a point
+        }
+        try {
+            Object p = o.getClass().getMethod("pos").invoke(o);
+            if (p instanceof Pos q) return new int[] {q.x(), q.y(), q.z()};
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // not a point
+        }
+        return null;
+    }
+
     /** The describe styles this install has, in the order the format falls back: the asked one, detailed, terse. */
-    String style(String wanted, boolean route) {
+    @Override
+    public String style(String wanted, boolean route) {
         Capabilities c = places.capabilities();
         List<String> have = route ? c.describeRoute() : c.describeSite();
         if (have == null || have.isEmpty()) return null;
@@ -117,14 +166,29 @@ final class HalsMapperPlaces {
         return new Pos(world, (int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
     }
 
+    @Override
+    public Object findSites(questgenerator.run.Pos from, Map<String, Object> query, int limit) {
+        return findSites(from.world(), from.x(), from.y(), from.z(), query, limit);
+    }
+
     Object findSites(String world, double x, double y, double z, Map<String, Object> query, int limit) {
         Map<String, Object> q = new LinkedHashMap<>(query);
         if (limit > 1 && !q.containsKey("limit")) q.put("limit", (long) limit);
         return places.findSites(pos(world, x, y, z), q);
     }
 
+    @Override
+    public Object findPrefabs(questgenerator.run.Pos from, List<String> kinds, int limit) {
+        return findPrefabs(from.world(), from.x(), from.y(), from.z(), kinds, limit);
+    }
+
     Object findPrefabs(String world, double x, double y, double z, List<String> kinds, int limit) {
         return places.findPrefabs(pos(world, x, y, z), new PrefabQuery(List.copyOf(kinds), 128, Math.max(1, limit), 85));
+    }
+
+    @Override
+    public Object findNearest(questgenerator.run.Pos from, Map<String, Object> query, int limit) {
+        return findNearest(from.world(), from.x(), from.y(), from.z(), query, limit);
     }
 
     Object findNearest(String world, double x, double y, double z, Map<String, Object> query, int limit) {
@@ -134,6 +198,11 @@ final class HalsMapperPlaces {
     }
 
     /** A route, asked with the alias's own query (its keys are Hal's Mapper's); checkpoints default to records. */
+    @Override
+    public Object findRoute(questgenerator.run.Pos from, questgenerator.run.Pos to, Map<String, Object> query) {
+        return findRoute(from.world(), from.x(), from.y(), from.z(), to.world(), to.x(), to.y(), to.z(), query);
+    }
+
     Object findRoute(String world, double x, double y, double z, String toWorld, double tx, double ty, double tz, Map<String, Object> query) {
         Map<String, Object> q = new LinkedHashMap<>(query);
         q.putIfAbsent("checkpoints", "records");
@@ -141,6 +210,11 @@ final class HalsMapperPlaces {
     }
 
     /** Words for a place ({@code from} null), or for the way there from {@code from}. */
+    @Override
+    public Object describe(Found at, String style, String player, questgenerator.run.Pos from) {
+        return describe(at, style, player, from == null ? null : from.xyz(), from == null ? null : from.world());
+    }
+
     Object describe(Found at, String style, String player, double[] from, String fromWorld) {
         SiteRef ref = new SiteRef(at.site(), new Pos(at.world(), at.x(), at.y(), at.z()));
         UUID who = player == null ? null : UUID.fromString(player);
@@ -148,12 +222,14 @@ final class HalsMapperPlaces {
         return places.describeSite(ref, style, who);
     }
 
-    Answer poll(Object handle) {
+    @Override
+    public Answer poll(Object handle) {
         PollResult r = places.poll((Handle) handle);
         PollStatus s = r.status();
         String status = s == PollStatus.PENDING ? "pending" : s == PollStatus.OK ? "ok" : s == PollStatus.NONE ? "none"
                 : s == PollStatus.NOT_AVAILABLE ? "notAvailable" : "failed";
         List<Found> found = new ArrayList<>();
+        List<int[]> trail = List.of();
         String text = null;
         if (s == PollStatus.OK) {
             if (r.result() instanceof List<?> l) {
@@ -164,6 +240,7 @@ final class HalsMapperPlaces {
                 }
             } else if (r.result() instanceof RouteResult route) {
                 for (RouteNode n : route.nodes()) found.add(found(n.pos(), n.kind(), n.site()));
+                if (listsTrail(places.capabilities())) trail = trailOf(route);
             } else if (r.result() instanceof SiteText t) {
                 // By the result's own type: siteText() casts, and threw on a route's words (build K, the hunt's describe).
                 text = t.text().text();
@@ -177,22 +254,21 @@ final class HalsMapperPlaces {
         } catch (LinkageError e) {
             // an older Hal's Mapper without why()
         }
-        return new Answer(status, found, text, r.reason(), why);
+        return new Answer(status, found, text, r.reason(), why, trail);
     }
 
-    void cancel(Object handle) {
+    @Override
+    public void cancel(Object handle) {
         places.cancel((Handle) handle);
     }
-
-    /** Hal's Mapper's {@code why} for "less than half the search area surveyed" (contract 0.6). */
-    static final String NOT_MAPPED_YET = "notMappedYet";
 
     private static Found found(Pos p, String kind, SiteRef site) {
         return new Found(p.world(), p.x(), p.y(), p.z(), kind, site == null ? null : site.id());
     }
 
     /** A marker for these players; returns its id, or null with the reason logged by the caller. */
-    String marker(String owner, List<String> players, Found at, String label, boolean exact, int radius) {
+    @Override
+    public String marker(String owner, List<String> players, Found at, String label, boolean exact, int radius) {
         List<UUID> ids = new ArrayList<>();
         for (String p : players) ids.add(UUID.fromString(p));
         Pos p = new Pos(at.world(), at.x(), at.y(), at.z());
@@ -203,27 +279,12 @@ final class HalsMapperPlaces {
         return r.ok() ? r.id() : null;
     }
 
-    int removeMarkers(String ownerPrefix) {
+    @Override
+    public int removeMarkers(String ownerPrefix) {
         return places.removeByOwner(ownerPrefix);
     }
 
     boolean removeMarker(String id) {
         return places.removeMarker(id);
-    }
-
-    /**
-     * The first place not within {@code within} blocks of any excluded position ({@code exclude}, quest-format.md
-     * 6.2); null when all are excluded.
-     */
-    static Found pick(List<Found> found, List<double[]> excluded, double within) {
-        for (Found f : found) {
-            boolean near = false;
-            for (double[] e : excluded) {
-                double dx = f.x() - e[0], dy = f.y() - e[1], dz = f.z() - e[2];
-                if (dx * dx + dy * dy + dz * dz <= within * within) near = true;
-            }
-            if (!near) return f;
-        }
-        return null;
     }
 }

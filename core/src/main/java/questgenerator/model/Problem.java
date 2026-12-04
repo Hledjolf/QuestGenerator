@@ -36,6 +36,8 @@ public record Problem(Severity severity, String code, String file, String id, St
     public static final String TAKES_ITEMS = "takes_items";
     public static final String FORECLOSED = "foreclosed";
     public static final String SILENT_CLOSURE = "silent_closure";
+    public static final String RETIRED_REFERENCE = "retired_reference";
+    public static final String NOT_BUILT = "not_built";
 
     public boolean refused() {
         return severity == Severity.REFUSED;

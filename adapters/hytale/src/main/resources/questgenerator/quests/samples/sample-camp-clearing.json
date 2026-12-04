@@ -1,0 +1,124 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.1",
+  "kind": "quest",
+  "id": "sample-camp-clearing",
+  "type": "side",
+  "title": "questgenerator.sample.14.title",
+  "summary": "questgenerator.sample.14.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 14
+  },
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "aliases": {
+    "camp": {
+      "kind": "location",
+      "anchor": "nearest",
+      "nearest": {
+        "kind": "spawner",
+        "what": [
+          "Trork",
+          "Goblin",
+          "Outlander",
+          "Skeleton",
+          "Zombie"
+        ],
+        "radius": 128
+      },
+      "exclude": [
+        {
+          "reached": "ever"
+        }
+      ]
+    },
+    "camp_area": {
+      "kind": "area",
+      "shape": "sphere",
+      "centre": "camp",
+      "radius": 24
+    }
+  },
+  "steps": [
+    {
+      "id": "find",
+      "journal": "questgenerator.sample.14.find",
+      "objectives": [
+        {
+          "type": "reach",
+          "at": "camp",
+          "within": 12,
+          "show": "questgenerator.sample.14.find.show",
+          "hint": "questgenerator.sample.14.find.hint"
+        }
+      ]
+    },
+    {
+      "id": "clear",
+      "journal": "questgenerator.sample.14.clear",
+      "requires": {
+        "type": "step",
+        "step": "find",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "clear",
+          "at": "camp",
+          "show": "questgenerator.sample.14.clear.show",
+          "hint": "questgenerator.sample.14.clear.hint"
+        }
+      ]
+    },
+    {
+      "id": "leave",
+      "journal": "questgenerator.sample.14.leave",
+      "requires": {
+        "type": "step",
+        "step": "clear",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "leave",
+          "area": "camp_area",
+          "show": "questgenerator.sample.14.leave.show",
+          "hint": "questgenerator.sample.14.leave.hint"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "leave",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.14.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.14.reward"
+        }
+      ]
+    }
+  ]
+}

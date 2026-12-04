@@ -13,8 +13,9 @@ import java.util.Map;
  * <p>Readings (constructor.md, section 3): a step with a time limit fails when it runs out, and a
  * failed step ends the quest as failed; "Talk to" and "Hand in" spawn their NPC at the step's place, unharmable,
  * because a constructor quest has no giver of its own in 1.0.0; "Find the treasure" is met by opening the chest,
- * buried or not; a mode can change a treasure's {@code hidden} and leave a step out ({@code skip}: Treasure's
- * Medium has no route, only the chest's X, Y, Z in the Quest Log); markers and highlights come with markers.
+ * buried or not; a mode can change a treasure's {@code hidden}, a step's {@code reward} (a kit per mode), a
+ * route's {@code light}, and leave a step out ({@code skip}: a Treasure Map's Medium has no route, only the chest's
+ * X, Y, Z in the Quest Log); a route with {@code light} lights its next checkpoint and marks it on the map.
  */
 public final class Compiler {
     private Compiler() {}
@@ -176,8 +177,9 @@ public final class Compiler {
                 boolean later = Draft.modeLater(d, m);
                 if (!on.contains(m) && !later) continue;
                 Map<String, Object> mode = Draft.map("id", m, "title", "questgenerator.constructor.mode." + m);
-                // Treasure's Medium and Hard need Hal's Mapper (quest-format.md 3.7, 2026-11-14).
-                if (Draft.modeNeedsMapper(d, m)) mode.put("requires", Draft.map("type", "installed", "mod", "Hledjolf:HalsMapper"));
+                // A mode that needs a mod (the template's mode_requires; quest-format.md 3.7).
+                String needs = Draft.modeNeeds(d, m);
+                if (needs != null) mode.put("requires", Draft.map("type", "installed", "mod", needs));
                 // Coming later (Treasure is Easy only in 1.0.0): listed, greyed with its note, never startable.
                 if (later) {
                     mode.put("available", false);
@@ -252,6 +254,19 @@ public final class Compiler {
                     o.put("route", route);
                     o.put("within", 6L);
                     o.put("order", Draft.flag(s, "checkpoints") ? "in_order" : "any");
+                    // light: the next checkpoint glows and is marked on the map, in the modes that light it.
+                    List<String> lit = new ArrayList<>();
+                    boolean always = inModes(n, "light", String.valueOf(Draft.flag(s, "light")), "true", lit);
+                    if (always || !lit.isEmpty()) {
+                        Map<String, Object> glow = Draft.map("do", "highlight", "alias", route + ".next");
+                        Map<String, Object> mark = Draft.map("do", "marker", "alias", route + ".next", "style", "exact");
+                        if (!always) {
+                            glow.put("if", modeIs(lit));
+                            mark.put("if", modeIs(lit));
+                        }
+                        onStart.add(glow);
+                        onStart.add(mark);
+                    }
                 }
                 case FIND -> {
                     String group = sid + "_hidden";
@@ -298,28 +313,29 @@ public final class Compiler {
                 case TREASURE -> {
                     String at = location(sid, Draft.obj(s, "place"));
                     String chest = block(Draft.str(s, "chest"));
-                    // The chest holds the treasure: the step's own kit, else (the last step) the quest's final one.
-                    String fill = kitOf(Draft.str(s, "reward"));
-                    if (fill == null && n == Draft.steps(d).size() - 1) fill = finalFill;
-                    if (fill != null) rewards = true;
-                    Map<String, String> byMode = Draft.byMode(d, n, "hidden", Draft.str(s, "hidden"));
-                    if (byMode.isEmpty() || new java.util.HashSet<>(byMode.values()).size() == 1) {
-                        String hidden = byMode.isEmpty() ? Draft.str(s, "hidden") : byMode.values().iterator().next();
-                        Map<String, Object> pb = Draft.map("do", "place_block", "block", chest, "at", at, "bury", "buried".equals(hidden));
-                        if (fill != null) pb.put("fill", fill);
-                        onStart.add(pb);
+                    // The chest holds the treasure: the step's own kit (in each mode), else (the last step) the
+                    // quest's final one. One place_block per way it differs between the modes.
+                    boolean lastStep = n == Draft.steps(d).size() - 1;
+                    Map<String, String> hiddenBy = Draft.byMode(d, n, "hidden", Draft.str(s, "hidden"));
+                    Map<String, String> rewardBy = Draft.byMode(d, n, "reward", Draft.str(s, "reward"));
+                    Map<String, List<String>> ways = new LinkedHashMap<>();
+                    if (hiddenBy.isEmpty()) {
+                        ways.put(Draft.str(s, "hidden") + "|" + nullable(chestFill(Draft.str(s, "reward"), lastStep)), List.of());
                     } else {
-                        for (String hidden : List.of("open", "buried")) {
-                            List<Object> modes = new ArrayList<>();
-                            byMode.forEach((m, h) -> {
-                                if (h.equals(hidden)) modes.add(Draft.map("type", "fact", "fact", "mode", "op", "eq", "value", m));
-                            });
-                            if (modes.isEmpty()) continue;
-                            Map<String, Object> pb = Draft.map("do", "place_block", "block", chest, "at", at, "bury", "buried".equals(hidden));
-                            if (fill != null) pb.put("fill", fill);
-                            pb.put("if", modes.size() == 1 ? modes.get(0) : Draft.map("type", "any", "of", modes));
-                            onStart.add(pb);
+                        for (String m : hiddenBy.keySet()) {
+                            ways.computeIfAbsent(hiddenBy.get(m) + "|" + nullable(chestFill(rewardBy.get(m), lastStep)), k -> new ArrayList<>()).add(m);
                         }
+                    }
+                    for (Map.Entry<String, List<String>> way : ways.entrySet()) {
+                        int bar = way.getKey().indexOf('|');
+                        String hidden = way.getKey().substring(0, bar), fill = way.getKey().substring(bar + 1);
+                        Map<String, Object> pb = Draft.map("do", "place_block", "block", chest, "at", at, "bury", "buried".equals(hidden));
+                        if (!fill.isEmpty()) {
+                            pb.put("fill", fill);
+                            rewards = true;
+                        }
+                        if (ways.size() > 1) pb.put("if", modeIs(way.getValue()));
+                        onStart.add(pb);
                     }
                     o.put("type", "use");
                     o.put("block", chest);
@@ -338,10 +354,60 @@ public final class Compiler {
             out.put("objectives", List.of(o));
             long limit = Draft.whole(s, "time_limit", 0);
             if (limit > 0) out.put("timer", Draft.map("duration", limit + "s", "on_expire", "fail"));
-            // A treasure's own kit went in its chest; a boon is still the step's reward.
-            List<Object> r = kind == StepKind.TREASURE && kitOf(Draft.str(s, "reward")) != null ? List.of() : rewards(Draft.str(s, "reward"), sid);
+            // A treasure's own kit went in its chest; a boon is still the step's reward. Each mode may name its own.
+            List<Object> r = stepRewards(n, s, sid, kind == StepKind.TREASURE);
             if (!r.isEmpty()) out.put("rewards", r);
             return out;
+        }
+
+        /** What a treasure chest is filled with: a kit (not a boon), else the quest's final kit for the last step. */
+        String chestFill(String reward, boolean lastStep) {
+            String kit = kitOf(reward);
+            return kit != null ? kit : lastStep ? finalFill : null;
+        }
+
+        static String nullable(String s) {
+            return s == null ? "" : s;
+        }
+
+        /**
+         * A step's rewards: its own, or with modes, each mode's ({@code overrides.<mode>.<n>.reward}), given in that
+         * mode only ({@code to: who}). Kits that went in a treasure's chest aren't given again.
+         */
+        List<Object> stepRewards(int n, Map<String, Object> s, String sid, boolean chest) {
+            Map<String, String> by = Draft.byMode(d, n, "reward", Draft.str(s, "reward"));
+            if (by.isEmpty() || new java.util.HashSet<>(by.values()).size() == 1) {
+                String kit = by.isEmpty() ? Draft.str(s, "reward") : by.values().iterator().next();
+                return chest && kitOf(kit) != null ? List.of() : rewards(kit, sid);
+            }
+            Map<String, List<String>> modes = new LinkedHashMap<>();
+            by.forEach((m, k) -> {
+                if (k != null && !k.isBlank() && !(chest && kitOf(k) != null)) modes.computeIfAbsent(k, x -> new ArrayList<>()).add(m);
+            });
+            List<Object> out = new ArrayList<>();
+            for (Map.Entry<String, List<String>> e : modes.entrySet()) {
+                for (Object o : rewards(e.getKey(), sid)) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> r = (Map<String, Object>) o;
+                    r.put("to", "who");
+                    r.put("who", modeIs(e.getValue()));
+                    out.add(r);
+                }
+            }
+            return out;
+        }
+
+        /**
+         * Whether a step field has {@code value} in every mode (or, without modes, in its own); otherwise the modes
+         * where it has it are added to {@code into}.
+         */
+        boolean inModes(int n, String field, String own, String value, List<String> into) {
+            Map<String, String> by = Draft.byMode(d, n, field, own);
+            if (by.isEmpty()) return value.equals(own);
+            by.forEach((m, v) -> {
+                if (value.equals(v)) into.add(m);
+            });
+            return into.size() == by.size();
         }
 
         /** The modes switched on in which step {@code n} (0-based) is left out ({@code overrides.<mode>.<n+1>.skip}). */

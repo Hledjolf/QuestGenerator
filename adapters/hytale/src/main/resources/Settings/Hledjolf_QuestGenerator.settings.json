@@ -4,10 +4,15 @@
   "config": "config.json",
   "sections": [ { "id": "quests", "label": "Quests" } ],
   "keys": {
-    "QuestSamples": {
-      "label": "Sample quests",
-      "description": "QuestGenerator's own short sample quests, in the Quest Log's Samples tab. Off: they aren't listed or started; ones already running finish.",
-      "section": "quests", "type": "bool", "default": true, "restart": false
+    "showcase_quests": {
+      "label": "Showcase quests",
+      "description": "Short quests that show what a mod can do, in the Quest Log's Showcase tab, for every mod that has them. Off: they aren't listed, and only an operator can start one (/quest start). Ones already running finish.",
+      "section": "quests", "type": "bool", "default": false, "restart": false
+    },
+    "showcase_quests_for": {
+      "label": "Showcase quests for each mod",
+      "description": "Mods that differ from the switch above, with commas between them: Hledjolf:SpellCrafter=on, Hledjolf:KnowItAll=off.",
+      "section": "quests", "type": "string", "default": "", "restart": false
     },
     "QuestHints": {
       "label": "Hints",

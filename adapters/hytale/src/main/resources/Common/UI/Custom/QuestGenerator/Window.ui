@@ -1,5 +1,5 @@
 // QuestGenerator's Quest Log (release-1.0.md, "The Quest Log"), built like Generous Operator's window. Tabs on top
-// (Active, Offered, Completed, Noticed, Server quests, Samples); on the left, the quests; on the right, the chosen quest: its summary, its steps
+// (Active, Offered, Completed, Noticed, Server quests, Showcase); on the left, the quests; on the right, the chosen quest: its summary, its steps
 // with their objective lines, and its history. Rows are appended into #List and #Rows from the other documents
 // in this folder. A label that wraps never has a fixed height: it grows with its text.
 $C = "../Common.ui";
@@ -49,8 +49,8 @@ $C.@Container {
         @Anchor = (Width: 180, Right: 6);
       }
 
-      $C.@SmallSecondaryTextButton #TabSamples {
-        @Text = "Samples";
+      $C.@SmallSecondaryTextButton #TabShowcase {
+        @Text = "Showcase";
         @Anchor = (Width: 140, Right: 6);
       }
     }

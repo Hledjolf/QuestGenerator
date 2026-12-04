@@ -13,12 +13,14 @@ import java.util.Set;
  * @param banners  QuestGenerator's own banners: {@code all}, {@code end} or {@code none} (3, 2026-11-13)
  * @param modes    its modes (3.7), or null
  * @param bindings inline bindings by game name (section 2)
+ * @param showcase its mod's showcase quest (3.8), or null
+ * @param retired  loaded and readable, never offered or started again (3.9)
  */
 public record Quest(String mod, String file, String id, String type, String title, String summary, boolean silent,
         String banners, Modes modes, long zone, String band, Scope scope, Availability availability, Set<String> engines,
         Map<String, Thing> things, Map<String, QuestItem> items, Map<String, Fact> facts, Map<String, Node> aliases,
         List<Node> setup, List<Node> cleanup, List<Step> steps, List<String> exports, Duration timeLimit,
-        Map<String, Binding> bindings) {
+        Map<String, Binding> bindings, Showcase showcase, boolean retired) {
 
     /** The read-only instance fact holding the chosen mode (3.7). */
     public static final String MODE_FACT = "mode";
@@ -60,6 +62,69 @@ public record Quest(String mod, String file, String id, String type, String titl
             }
         }
         return false;
+    }
+
+    /**
+     * Section 3.8: a quest that walks a player through one mod's features.
+     *
+     * @param kind    {@code first}: the mod's tour of itself; {@code whats_new}: "What's new in {@code version}";
+     *                {@code integration}: what the mod does together with the mods in {@code with}
+     * @param version the version whose features it shows, with {@code whats_new}; else null
+     * @param order   its place among the mod's showcase quests of the same kind, lowest first
+     * @param with    the partner mods, with {@code integration}: while one isn't installed, the quest can't start
+     */
+    public record Showcase(String kind, String version, long order, List<String> with) {
+        public Showcase(String kind, String version, long order) {
+            this(kind, version, order, List.of());
+        }
+
+        public static final String FIRST = "first";
+        public static final String WHATS_NEW = "whats_new";
+        public static final String INTEGRATION = "integration";
+        /** What a showcase quest's rewards are sized as, whatever its zone and band say. */
+        public static final long REWARD_ZONE = 1;
+
+        /** Where its kind is listed inside a mod: the tours, then what it does with other mods, then what's new. */
+        public int rank() {
+            return FIRST.equals(kind) ? 0 : INTEGRATION.equals(kind) ? 1 : 2;
+        }
+
+        /** Whether this is a version a mod may have: digits first, then letters, digits, {@code . + -}. */
+        public static boolean isVersion(String v) {
+            if (v == null || v.isEmpty() || v.length() > 64 || v.charAt(0) < '0' || v.charAt(0) > '9') return false;
+            for (int k = 0; k < v.length(); k++) {
+                char c = v.charAt(k);
+                boolean ok = c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '.' || c == '+' || c == '-';
+                if (!ok) return false;
+            }
+            return true;
+        }
+
+        /** Orders two versions: their numbers one by one (1.10.0 after 1.9.0), a pre-release ({@code 1.1.0-rc1}) before its release. */
+        public static int compareVersions(String a, String b) {
+            long[] x = numbers(a);
+            long[] y = numbers(b);
+            for (int k = 0; k < x.length; k++) {
+                int c = Long.compare(x[k], y[k]);
+                if (c != 0) return c;
+            }
+            return a.compareTo(b);
+        }
+
+        /** Up to four numbers, then 1 for a release or 0 for a pre-release. */
+        private static long[] numbers(String v) {
+            long[] out = new long[5];
+            int part = 0;
+            int k = 0;
+            for (; k < v.length() && part < 4; k++) {
+                char c = v.charAt(k);
+                if (c == '.') part++;
+                else if (c >= '0' && c <= '9') out[part] = Math.min(out[part] * 10 + (c - '0'), 1_000_000_000_000L);
+                else break;
+            }
+            out[4] = k < v.length() && v.charAt(k) == '-' ? 0 : 1;
+            return out;
+        }
     }
 
     /** Section 3.1. {@code finish} and {@code join} are null on a personal quest. */

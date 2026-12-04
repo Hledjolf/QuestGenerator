@@ -22,7 +22,7 @@ import java.util.List;
  * <p>QuestGenerator's applications carry a source id {@code questgenerator:<quest>#<instance>:<what>}, so a step's
  * or a quest's own can be taken off again without touching anyone else's.
  */
-final class Boons {
+final class Boons implements questgenerator.run.Game.Effects {
     static final String CALLER = "Hledjolf:QuestGenerator";
     static final String MOD = "Hledjolf:BuffEffects";
 
@@ -58,7 +58,8 @@ final class Boons {
     }
 
     /** Applies an effect; returns null when applied, otherwise why not (BuffEffects' refusal code and words). */
-    String apply(String target, String effect, Double seconds, Double strength, String sourceId) {
+    @Override
+    public String apply(String target, String effect, Double seconds, Double strength, String sourceId) {
         BuffEffects b = api();
         if (b == null) return "not_ready: BuffEffects hasn't finished starting";
         ApplyOptions o = ApplyOptions.none().withSource(sourceId);
@@ -72,7 +73,8 @@ final class Boons {
      * Takes off QuestGenerator's own applications on a target whose source id starts with {@code sourcePrefix}
      * (and of {@code effect}, unless null). Returns how many came off.
      */
-    int remove(String target, String sourcePrefix, String effect) {
+    @Override
+    public int remove(String target, String sourcePrefix, String effect) {
         BuffEffects b = api();
         if (b == null) return 0;
         int n = 0;
@@ -86,7 +88,8 @@ final class Boons {
     }
 
     /** Cures by cure tags and/or effect ids (any source's, as BuffEffects allows). Returns how many came off. */
-    int cure(String target, List<String> tags, List<String> effects) {
+    @Override
+    public int cure(String target, List<String> tags, List<String> effects) {
         BuffEffects b = api();
         if (b == null) return 0;
         CureRequest c = new CureRequest(false, tags == null ? List.of() : List.copyOf(tags), effects == null ? List.of() : List.copyOf(effects),

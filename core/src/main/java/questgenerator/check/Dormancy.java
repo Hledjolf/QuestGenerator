@@ -27,15 +27,43 @@ public final class Dormancy {
             out.add("no binding for " + game);
         }
         for (String e : q.engines()) {
-            if (!"rewards".equals(e) && !engines.contains(e)) out.add("needs BuffEffects, which isn't installed");
+            if ("rewards".equals(e) || engines.contains(e)) continue;
+            out.add("spells".equals(e) ? "needs SpellCrafter's casts, which this server doesn't have" : "needs " + modOf(e) + ", which isn't installed");
         }
         // A place only Hal's Mapper can find, and not optional (6.2): no Hal's Mapper, no quest.
         if (!engines.contains("places")) {
             for (Map.Entry<String, questgenerator.model.Node> a : q.aliases().entrySet()) {
-                String anchor = a.getValue().text("anchor");
-                boolean found = "site".equals(anchor) || "prefab".equals(anchor) || "nearest".equals(anchor)
-                        || ("route".equals(a.getValue().type()) && "halsmapper".equals(a.getValue().text("fill")));
-                if (found && !a.getValue().flag("optional")) out.add("alias \"" + a.getKey() + "\" needs Hal's Mapper, which isn't installed");
+                if (searched(a.getValue()) && !a.getValue().flag("optional")) out.add("alias \"" + a.getKey() + "\" needs Hal's Mapper, which isn't installed");
+            }
+        }
+        return out;
+    }
+
+    /** Whether only Hal's Mapper can find this alias's place (6.2, 6.4). */
+    private static boolean searched(questgenerator.model.Node a) {
+        String anchor = a.text("anchor");
+        return "site".equals(anchor) || "prefab".equals(anchor) || "nearest".equals(anchor)
+                || ("route".equals(a.type()) && "halsmapper".equals(a.text("fill")));
+    }
+
+    private static String modOf(String engine) {
+        return switch (engine) {
+            case "effects" -> "BuffEffects";
+            case "places" -> "Hal's Mapper";
+            case "spells" -> "SpellCrafter";
+            default -> engine;
+        };
+    }
+
+    /** The names of the mods whose engines a quest can't run without here, for the player ("Needs Hal's Mapper"). */
+    public static Set<String> needs(Quest q, Set<String> engines) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        for (String e : q.engines()) {
+            if (!"rewards".equals(e) && !engines.contains(e)) out.add(modOf(e));
+        }
+        if (!engines.contains("places")) {
+            for (questgenerator.model.Node a : q.aliases().values()) {
+                if (searched(a) && !a.flag("optional")) out.add(modOf("places"));
             }
         }
         return out;

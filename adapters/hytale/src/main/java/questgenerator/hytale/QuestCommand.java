@@ -203,7 +203,8 @@ final class QuestCommand extends AbstractAsyncCommand {
             Quest q = engine.quest(id);
             if (q == null || (mod != null && !q.mod().toLowerCase(Locale.ROOT).contains(mod.toLowerCase(Locale.ROOT)))) continue;
             out.add(id + " (" + (q.isShared() ? "shared" : "personal") + ", start " + q.availability().start()
-                    + (q.availability().occasion() == null ? "" : ", occasion " + q.availability().occasion()) + ")");
+                    + (q.availability().occasion() == null ? "" : ", occasion " + q.availability().occasion())
+                    + (q.showcase() == null ? "" : ", showcase") + (q.retired() ? ", retired" : "") + ")");
             n++;
         }
         out.add(n + (n == 1 ? " quest" : " quests") + (plugin.refusedCount() > 0 ? "; " + plugin.refusedCount() + " refused (see the server log)" : ""));
@@ -240,7 +241,7 @@ final class QuestCommand extends AbstractAsyncCommand {
         }
         try {
             Instance in = engine.start(id, player, false, mode, null);
-            plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " started " + id + (player == null ? "" : " for " + HytaleHost.name(player)));
+            plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " started " + id + (player == null ? "" : " for " + HytaleHost.nameOf(player)));
             out.add(in == null ? id + " is already running" + (player == null ? "" : " for " + who) + "." : "Started " + id + " #" + in.id + ".");
         } catch (IllegalArgumentException e) {
             out.add("Can't start " + id + ": " + e.getMessage());
@@ -275,10 +276,10 @@ final class QuestCommand extends AbstractAsyncCommand {
             if (player == null) { out.add("No player " + who + " online (or give their UUID)."); return; }
         }
         boolean any = engine.reset(id, player);
-        String whose = player == null ? "the server's" : (player.equals(me) ? "your" : HytaleHost.name(player) + "'s");
-        plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " reset " + id + (player == null ? "" : " for " + HytaleHost.name(player)) + (any ? "" : ": nothing to forget"));
+        String whose = player == null ? "the server's" : (player.equals(me) ? "your" : HytaleHost.nameOf(player) + "'s");
+        plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " reset " + id + (player == null ? "" : " for " + HytaleHost.nameOf(player)) + (any ? "" : ": nothing to forget"));
         if (any) plugin.save();
-        out.add(any ? "Forgot " + whose + " run of " + id + ": it can be taken again." : "Nothing to forget: " + id + " was never taken" + (player == null ? "" : " by " + HytaleHost.name(player)) + ".");
+        out.add(any ? "Forgot " + whose + " run of " + id + ": it can be taken again." : "Nothing to forget: " + id + " was never taken" + (player == null ? "" : " by " + HytaleHost.nameOf(player)) + ".");
     }
 
     private static void status(Engine engine, String player, List<String> out) {
@@ -287,7 +288,7 @@ final class QuestCommand extends AbstractAsyncCommand {
             if (player != null && !in.participants().contains(player) && !player.equals(in.starter)) continue;
             n++;
             StringBuilder b = new StringBuilder(in.quest.fullId() + " #" + in.id);
-            if (in.starter != null) b.append(" for ").append(HytaleHost.name(in.starter));
+            if (in.starter != null) b.append(" for ").append(HytaleHost.nameOf(in.starter));
             if (in.mode != null) b.append(", mode ").append(in.mode);
             b.append(": ");
             List<String> active = new ArrayList<>();
@@ -306,7 +307,7 @@ final class QuestCommand extends AbstractAsyncCommand {
             if (!in.ledger().isEmpty()) b.append("; ").append(in.ledger().size()).append(" spawns");
             out.add(b.toString());
         }
-        if (n == 0) out.add(player == null ? "No quests running." : "No quests running for " + HytaleHost.name(player) + ".");
+        if (n == 0) out.add(player == null ? "No quests running." : "No quests running for " + HytaleHost.nameOf(player) + ".");
     }
 
     private static String playerId(String name) {

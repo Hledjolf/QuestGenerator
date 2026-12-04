@@ -500,7 +500,9 @@ public final class Instance {
     }
 
     void join(String player) {
-        if (participants.add(player)) host.log(this, "joined: " + player);
+        if (!participants.add(player)) return;
+        host.log(this, "joined: " + player);
+        engine.changed(this);
     }
 
     void occasionEnded() {
@@ -567,7 +569,7 @@ public final class Instance {
                 return true;
             }
             if (st != StepState.ACTIVE) continue;
-            if (s.failsIf() != null && eval(s.failsIf(), null) == Tri.TRUE) {
+            if (s.failsIf() != null && eval(s.failsIf(), owner.player()) == Tri.TRUE) {
                 failStep(s, null);
                 return true;
             }
@@ -577,7 +579,7 @@ public final class Instance {
                 else completeStep(s, null);
                 return true;
             }
-            if (s.completesOn() != null && eval(s.completesOn(), null) == Tri.TRUE) {
+            if (s.completesOn() != null && eval(s.completesOn(), owner.player()) == Tri.TRUE) {
                 completeStep(s, null);
                 return true;
             }
@@ -602,8 +604,23 @@ public final class Instance {
         return true;
     }
 
+    /** Why the quest failed (a text key), when there's a line for it; or null. */
+    private String failedWhy;
+
+    String failedWhy() {
+        return failedWhy;
+    }
+
+    /** The players a step's end counts for: whoever finished it where each finishes for themselves, else everyone in it. */
+    private List<String> credited(String player) {
+        if (owner.single()) return List.of(owner.player());
+        if (player != null && "each".equals(quest.scope().finish())) return List.of(player);
+        return List.copyOf(participants);
+    }
+
     private void activate(Step s) {
         steps.put(s.id(), StepState.ACTIVE);
+        engine.changed(this);
         reqWasTrue.add(s.id());
         activatedAt.put(s.id(), s.timer() != null && s.timer().duration().gameTime() ? host.gameNow() : host.now());
         pausedFor.remove(s.id());
@@ -631,7 +648,9 @@ public final class Instance {
 
     private void completeStep(Step s, String player) {
         steps.put(s.id(), StepState.COMPLETE);
+        engine.changed(this);
         host.log(this, "step complete: " + s.id());
+        engine.stepNews(this, s.id(), true, credited(player));
         run(s.onComplete(), s.id(), player, null);
         giveRewards(s.rewards(), player);
         host.stepEnded(this, s.id());
@@ -639,7 +658,9 @@ public final class Instance {
 
     private void failStep(Step s, String player) {
         steps.put(s.id(), StepState.FAILED);
+        engine.changed(this);
         host.log(this, "step failed: " + s.id());
+        engine.stepNews(this, s.id(), false, credited(player));
         run(s.onFail(), s.id(), player, null);
         host.stepEnded(this, s.id());
     }
@@ -874,6 +895,27 @@ public final class Instance {
         }
     }
 
+    /**
+     * {@code leave} (7.2): the areas an active objective is about that this player was in and has now left. They have to
+     * have been in it while the step was active.
+     */
+    List<Event> leaving(Event at) {
+        List<Event> out = new ArrayList<>();
+        if (!running() || !participants.contains(at.player())) return out;
+        for (Step s : quest.steps()) {
+            if (steps.get(s.id()) != StepState.ACTIVE) continue;
+            for (Slot slot : slots(s)) {
+                if (!"leave".equals(slot.objective.type())) continue;
+                String area = slot.objective.text("area");
+                Tri in = host.inArea(this, area, at.pos());
+                Set<String> inside = counted.computeIfAbsent(slot.key, x -> new HashSet<>());
+                if (in == Tri.TRUE) inside.add(at.player());
+                else if (in == Tri.FALSE && inside.remove(at.player())) out.add(Event.of("leave", at.player()).at(at.pos()).forInstance(id, area));
+            }
+        }
+        return out;
+    }
+
     /** {@code as} on a {@code place} objective (7.2): the alias is set to where the last one went. */
     private void recordWhere(Node o, Event e) {
         String as = o.text("as");
@@ -968,6 +1010,9 @@ public final class Instance {
                 if (o.text("near") != null && host.near(this, o.text("near"), e.pos(), o.whole("within")) != Tri.TRUE) return 0;
                 return spoke(o, e, player) ? 1 : 0;
             }
+            case "cast" -> {
+                return cast(o, e) ? 1 : 0;
+            }
             case "talk" -> {
                 if (o.text("to") != null && aliases.get(o.text("to")) == null && e.ref() != null && e.id() != null && e.player().equals(starter)) claim(e.ref(), e.id());
                 if (o.text("to") == null || !o.text("to").equals(aliasOf(e.ref() == null ? "" : e.ref()))) return 0;
@@ -1009,6 +1054,38 @@ public final class Instance {
         if (alias != null) return e.ref() != null && e.ref().equals(aliases.get(alias));
         if (!o.ids("spawns").isEmpty()) return e.ref() != null && o.ids("spawns").contains(ledger.get(e.ref()));
         return thing(o.text("thing"), e.id());
+    }
+
+    /**
+     * {@code cast} (1.1): the spell, category or group; the vessel; the result ({@code cast} unless it says);
+     * with {@code target}, only a cast that affected it; with {@code at}, only from within {@code within} of it.
+     */
+    private boolean cast(Node o, Event e) {
+        if (!o.ids("spell").isEmpty() && !o.ids("spell").contains(e.id())) return false;
+        if (!o.ids("category").isEmpty() && !anyIn(o.ids("category"), e.tagged(Event.CATEGORY))) return false;
+        if (!o.ids("group").isEmpty() && !anyIn(o.ids("group"), e.tagged(Event.GROUP))) return false;
+        if (o.text("vessel") != null && !e.tagged(Event.VESSEL).contains(o.text("vessel"))) return false;
+        String result = o.text("result") == null ? "cast" : o.text("result");
+        if (!"any".equals(result) && !e.tagged(Event.RESULT).contains(result)) return false;
+        if (o.text("at") != null && host.near(this, o.text("at"), e.pos(), o.whole("within") == null ? 8 : o.whole("within")) != Tri.TRUE) return false;
+        String alias = o.text("target");
+        boolean anyTarget = alias == null && o.ids("spawns").isEmpty() && o.text("thing") == null;
+        if (anyTarget) return true;
+        for (String a : e.tagged(Event.AFFECTED)) {
+            int bar = a.indexOf('|');
+            String ref = bar < 0 ? a : a.substring(0, bar);
+            String role = bar < 0 ? "" : a.substring(bar + 1);
+            if ("self".equals(alias)) {
+                if (ref.equals(e.player())) return true;
+            } else if (alias != null) {
+                if (ref.equals(aliases.get(alias))) return true;
+            } else if (!o.ids("spawns").isEmpty()) {
+                if (o.ids("spawns").contains(ledger.get(ref))) return true;
+            } else if (!role.isEmpty() && thing(o.text("thing"), role)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean once(Slot slot, String ref) {
@@ -1192,6 +1269,24 @@ public final class Instance {
         return true;
     }
 
+    /** The active objectives and options of a type that some participant hasn't met yet. */
+    List<Node> unmet(String type) {
+        List<Node> out = new ArrayList<>();
+        if (!running()) return out;
+        for (Step s : quest.steps()) {
+            if (steps.get(s.id()) != StepState.ACTIVE) continue;
+            for (Slot slot : slots(s)) {
+                if (slot.objective.type().equals(type) && participants.stream().anyMatch(p -> !slotMet(slot, p))) out.add(slot.objective);
+            }
+        }
+        return out;
+    }
+
+    /** Forgets every recorded spawn whose reference starts like this. */
+    void forget(String prefix) {
+        ledger.keySet().removeIf(k -> k.startsWith(prefix));
+    }
+
     /** Forgets one recorded spawn (gone, or for a fill, paid out); nothing else runs. */
     public void spawnGone(String ref) {
         ledger.remove(ref);
@@ -1304,6 +1399,7 @@ public final class Instance {
             for (String p : participants) engine.journal(this, p, why);
             waitingToFill.clear();
             held.clear();
+            failedWhy = why;
             end(State.FAILED);
             return Filling.FAILED;
         }
@@ -1386,10 +1482,18 @@ public final class Instance {
                 Quest target = engine.quest(full);
                 if (target == null) {
                     host.log(this, "start_quest " + full + ": not loaded");
+                } else if (target.retired()) {
+                    host.log(this, "start_quest " + full + ": retired, so it doesn't start");
+                } else if (!engine.missingPartners(target).isEmpty()) {
+                    host.log(this, "start_quest " + full + ": needs " + String.join(", ", engine.missingPartners(target)) + ", so it doesn't start");
                 } else if (target.isShared()) {
                     engine.start(full, null, false, a.text("mode"), null);
                 } else {
-                    for (String p : to) engine.start(full, p, false, a.text("mode"), null);
+                    for (String p : to) {
+                        Instance live = engine.runningFor(target, p);
+                        if (live != null) host.log(this, "start_quest " + full + ": " + p + " is already on it (#" + live.id + "), so no second copy starts");
+                        engine.start(full, p, false, a.text("mode"), null);
+                    }
                 }
             }
             case "spawn_items", "spawn_npcs" -> {
@@ -1552,6 +1656,15 @@ public final class Instance {
             }
             case "filled" -> {
                 return host.fillState(this, c.text("alias"));
+            }
+            case "near" -> {
+                String who = subject;
+                String named = c.text("subject");
+                if (named != null) {
+                    if ("this".equals(named)) return Tri.UNKNOWN;
+                    who = quest.aliases().containsKey(named) ? aliases.get(named) : named;
+                }
+                return who == null ? Tri.UNKNOWN : host.nearPlace(this, c.text("at"), who, (Long) c.fields().get("within"));
             }
             case "installed" -> {
                 return host.installed(c.text("mod"));

@@ -195,9 +195,12 @@ final class Signals {
         @Override
         Event event(Store<EntityStore> store, Ref<EntityStore> ref, String player, UseBlockEvent.Post e) {
             if (e.getBlockType() == null) return null;
-            HytaleHost.touched(e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
-            HytaleHost host = plugin.host();
-            if (host != null) host.opened(player, e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
+            questgenerator.run.Director d = plugin.director();
+            com.hypixel.hytale.server.core.universe.world.World w = HytaleHost.world();
+            if (d != null) {
+                d.touched(e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
+                d.opened(player, w == null ? null : w.getName(), e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
+            }
             return Event.of("use", player).withId(e.getBlockType().getId()).at(pos(e.getTargetBlock()));
         }
     }

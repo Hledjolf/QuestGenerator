@@ -47,6 +47,36 @@ public record Event(String type, String player, String id, String ref, double[] 
         this(type, player, id, ref, pos, count, names, text, instance, null, null, List.of());
     }
 
+    /**
+     * A spell cast (1.1, SpellCrafter's cast listener): the spell's qualified id as {@code id}, where the caster stood
+     * as {@code pos}, and in {@code names} the vessel, the result, the categories, the groups and each affected
+     * entity, each with its prefix ({@code vessel:}, {@code result:}, {@code category:}, {@code group:},
+     * {@code affected:<ref>|<role>}; a player affected is its player id, with no role).
+     */
+    public static Event cast(String caster, String spell, String vessel, String result, List<String> categories,
+            List<String> groups, List<String[]> affected, double[] at) {
+        List<String> names = new java.util.ArrayList<>();
+        if (vessel != null) names.add(VESSEL + vessel);
+        names.add(RESULT + (result == null ? "cast" : result));
+        for (String c : categories == null ? List.<String>of() : categories) names.add(CATEGORY + c);
+        for (String g : groups == null ? List.<String>of() : groups) names.add(GROUP + g);
+        for (String[] a : affected == null ? List.<String[]>of() : affected) {
+            if (a != null && a.length > 0 && a[0] != null) names.add(AFFECTED + a[0] + "|" + (a.length > 1 && a[1] != null ? a[1] : ""));
+        }
+        return new Event("cast", caster, spell, null, at, 1, names, null, 0);
+    }
+
+    public static final String VESSEL = "vessel:", RESULT = "result:", CATEGORY = "category:", GROUP = "group:", AFFECTED = "affected:";
+
+    /** The names after {@code prefix}, prefix removed ({@code cast}'s parts). */
+    public List<String> tagged(String prefix) {
+        List<String> out = new java.util.ArrayList<>();
+        for (String n : names) {
+            if (n.startsWith(prefix)) out.add(n.substring(prefix.length()));
+        }
+        return out;
+    }
+
     public static Event of(String type, String player) {
         return new Event(type, player, null, null, null, 1, List.of(), null, 0);
     }

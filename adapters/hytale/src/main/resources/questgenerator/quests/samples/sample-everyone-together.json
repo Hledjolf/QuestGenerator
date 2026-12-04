@@ -1,11 +1,15 @@
 {
   "format": "questgenerator.quests",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "kind": "quest",
   "id": "sample-everyone-together",
   "type": "side",
   "title": "questgenerator.sample.10.title",
   "summary": "questgenerator.sample.10.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 9
+  },
   "zone": 1,
   "band": "errand",
   "scope": {
@@ -25,11 +29,32 @@
   "facts": {
     "broken": {
       "type": "number"
+    },
+    "pile": {
+      "type": "number",
+      "scope": "instance"
     }
   },
   "things": {
     "stone": {
       "kind": "block"
+    },
+    "logs": {
+      "kind": "items"
+    },
+    "kweebec": {
+      "kind": "npc"
+    }
+  },
+  "aliases": {
+    "keeper": {
+      "kind": "npc",
+      "thing": "kweebec",
+      "fill": "spawn",
+      "at": "world-spawn",
+      "within": 8,
+      "unharmable": true,
+      "refill": "respawn-home"
     }
   },
   "steps": [
@@ -53,11 +78,41 @@
       }
     },
     {
+      "id": "pile",
+      "journal": "questgenerator.sample.10.pile",
+      "requires": {
+        "type": "step",
+        "step": "break",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "contribute",
+          "thing": "logs",
+          "to": "keeper",
+          "into": "pile",
+          "min": 1,
+          "show": "questgenerator.sample.10.pile.show",
+          "hint": "questgenerator.sample.10.pile.hint"
+        }
+      ],
+      "completes_on": {
+        "type": "fact",
+        "fact": "pile",
+        "op": "ge",
+        "value": 10
+      },
+      "timer": {
+        "duration": "30m",
+        "on_expire": "fail"
+      }
+    },
+    {
       "id": "done",
       "terminal": "complete",
       "requires": {
         "type": "step",
-        "step": "break",
+        "step": "pile",
         "is": "complete"
       },
       "on_start": [
@@ -86,9 +141,19 @@
       "id": "too_slow",
       "terminal": "failed",
       "requires": {
-        "type": "step",
-        "step": "break",
-        "is": "failed"
+        "type": "any",
+        "of": [
+          {
+            "type": "step",
+            "step": "break",
+            "is": "failed"
+          },
+          {
+            "type": "step",
+            "step": "pile",
+            "is": "failed"
+          }
+        ]
       },
       "on_start": [
         {
@@ -116,6 +181,16 @@
               "block": "Rock_Stone_Cobble_Mossy"
             }
           ]
+        },
+        "logs": {
+          "match": [
+            {
+              "tag": "hytale:Type=Trunk"
+            }
+          ]
+        },
+        "kweebec": {
+          "npc": "QuestGenerator_Kweebec"
         }
       }
     }

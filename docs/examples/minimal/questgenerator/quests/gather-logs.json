@@ -1,0 +1,38 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "gather-logs",
+  "type": "side",
+  "title": "myfirstquest.logs.title",
+  "summary": "myfirstquest.logs.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": { "progress": "personal" },
+  "availability": { "start": "offer" },
+  "things": {
+    "logs": { "kind": "items" }
+  },
+  "steps": [
+    {
+      "id": "gather",
+      "journal": "myfirstquest.logs.gather",
+      "objectives": [
+        { "type": "collect", "thing": "logs", "count": 5, "show": "myfirstquest.logs.gather.show" }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": { "type": "step", "step": "gather", "is": "complete" },
+      "on_start": [ { "do": "message", "line": "myfirstquest.logs.done" } ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "logs": { "match": [ { "tag": "hytale:Type=Trunk" } ] }
+      }
+    }
+  }
+}

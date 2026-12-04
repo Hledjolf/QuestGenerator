@@ -1,0 +1,205 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.1",
+  "kind": "quest",
+  "id": "sample-errand",
+  "type": "side",
+  "title": "questgenerator.sample.11.title",
+  "summary": "questgenerator.sample.11.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 11
+  },
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "things": {
+    "scroll": {
+      "kind": "item"
+    },
+    "kweebec": {
+      "kind": "npc"
+    }
+  },
+  "items": {
+    "letter": {
+      "kit": "sample-letter",
+      "thing": "scroll",
+      "bound": true,
+      "reobtain": "reissue"
+    }
+  },
+  "facts": {
+    "manner": {
+      "type": "text"
+    }
+  },
+  "aliases": {
+    "post": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        10,
+        0,
+        0
+      ]
+    },
+    "courier": {
+      "kind": "npc",
+      "thing": "kweebec",
+      "fill": "spawn",
+      "at": "post",
+      "within": 2,
+      "unharmable": true,
+      "refill": "respawn-home"
+    }
+  },
+  "steps": [
+    {
+      "id": "take",
+      "journal": "questgenerator.sample.11.take",
+      "objectives": [
+        {
+          "type": "collect",
+          "thing": "scroll",
+          "count": 1,
+          "show": "questgenerator.sample.11.take.show",
+          "hint": "questgenerator.sample.11.take.hint"
+        }
+      ],
+      "on_start": [
+        {
+          "do": "give",
+          "item": "letter"
+        }
+      ]
+    },
+    {
+      "id": "deliver",
+      "journal": "questgenerator.sample.11.deliver",
+      "requires": {
+        "type": "step",
+        "step": "take",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "turn_in",
+          "thing": "scroll",
+          "to": "courier",
+          "keep": false,
+          "show": "questgenerator.sample.11.deliver.show",
+          "hint": "questgenerator.sample.11.deliver.hint"
+        }
+      ],
+      "on_start": [
+        {
+          "do": "highlight",
+          "alias": "post"
+        }
+      ]
+    },
+    {
+      "id": "choose",
+      "journal": "questgenerator.sample.11.choose",
+      "requires": {
+        "type": "step",
+        "step": "deliver",
+        "is": "complete"
+      },
+      "choices": [
+        {
+          "id": "thank",
+          "on": {
+            "type": "speak",
+            "phrase": "questgenerator.sample.11.thank"
+          },
+          "show": "questgenerator.sample.11.choose.thank",
+          "hint": "questgenerator.sample.11.choose.thank.hint",
+          "actions": [
+            {
+              "do": "set",
+              "fact": "manner",
+              "value": "thank"
+            },
+            {
+              "do": "message",
+              "line": "questgenerator.sample.11.said_thank"
+            }
+          ]
+        },
+        {
+          "id": "hurry",
+          "on": {
+            "type": "speak",
+            "phrase": "questgenerator.sample.11.hurry"
+          },
+          "show": "questgenerator.sample.11.choose.hurry",
+          "hint": "questgenerator.sample.11.choose.hurry.hint",
+          "actions": [
+            {
+              "do": "set",
+              "fact": "manner",
+              "value": "hurry"
+            },
+            {
+              "do": "message",
+              "line": "questgenerator.sample.11.said_hurry"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "choose",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.11.done"
+        },
+        {
+          "do": "start_quest",
+          "quest": "sample-follow-up",
+          "mode": "easy"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.11.reward"
+        }
+      ]
+    }
+  ],
+  "exports": [
+    "manner"
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "scroll": {
+          "item": "Deco_Scroll"
+        },
+        "kweebec": {
+          "npc": "QuestGenerator_Kweebec"
+        }
+      }
+    }
+  }
+}

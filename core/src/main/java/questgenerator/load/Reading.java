@@ -65,7 +65,8 @@ final class Reading {
      *
      * @param kinds for ALIAS and THING, the kinds allowed; for FACT, constraints: {@code number}, {@code text},
      *              {@code player}, {@code shared} (instance or server scope), {@code instance}, {@code writable}
-     *              (not the read-only {@code mode}); for STEP, {@code timer} (it has one)
+     *              (not the read-only {@code mode}); for STEP, {@code timer} (it has one); for QUEST, how it's used:
+     *              {@code giver} (offered by one), {@code offer:<dialogue>}, {@code start} (by an action)
      * @param value for FACT: a value it's set to or compared with, to check against the fact's type; for EXPORT:
      *              the fact name; for QUEST_STEP: the step; for QUEST_MODE: the mode
      */

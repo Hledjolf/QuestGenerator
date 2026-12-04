@@ -528,6 +528,16 @@ public final class Validator {
         for (Condition c : Walk.conditions(q)) {
             if (c.type().startsWith("buffeffects.") && effectUse == null) effectUse = c.pointer();
         }
+        // cast (1.1) is read from SpellCrafter's listener: without "spells" listed, the quest would wait for ever
+        // on a server without SpellCrafter instead of being dormant (3.3).
+        if (!q.engines().contains("spells")) {
+            for (Node o : Walk.objectives(q)) {
+                if ("cast".equals(o.type())) {
+                    refuse(Problem.INVALID, o.pointer(), "\"cast\" needs \"spells\" in \"engines\" (SpellCrafter)");
+                    break;
+                }
+            }
+        }
         // "rewards" in engines is accepted and ignored (3.3, 2026-11-14): QuestGenerator itself requires Generous Operator.
         if (effectUse != null && !q.engines().contains("effects")) {
             warn(Problem.ENGINE_NOT_LISTED, effectUse, "this uses effects (BuffEffects) without \"effects\" in \"engines\": without BuffEffects they'll do nothing");

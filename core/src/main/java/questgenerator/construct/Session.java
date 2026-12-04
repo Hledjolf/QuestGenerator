@@ -25,9 +25,6 @@ import questgenerator.model.Problem;
  */
 public final class Session {
 
-    /** Our zone treasure kits, {@code <mod>/treasure-z<zone>}, zones 1 to {@link #TREASURE_ZONES}. */
-    static final String TREASURE_KIT = "/treasure-z";
-    static final long TREASURE_ZONES = 4;
 
     /** Why the picker leaves this kit out of the draft as it stands, or null. */
     private String unfit(String kit) {
@@ -37,8 +34,7 @@ public final class Session {
 
     /**
      * The kits the reward picker offers for the draft as it stands (constructor.md 8): those Generous Operator would
-     * give for the server's quests and that fit its zone, band and occasion; boons always. Our zone treasure kits
-     * first, as the catalog lists them.
+     * give for the server's quests and that fit its zone, band and occasion; boons always; in the catalog's order.
      */
     public List<String> offeredKits() {
         List<String> out = new ArrayList<>();
@@ -68,16 +64,24 @@ public final class Session {
         return why.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
     }
 
-    /** A zone treasure kit's id without its zone ({@code <mod>/treasure-z}), or null when it isn't one. */
-    static String treasureKit(String kit) {
-        int at = kit == null ? -1 : kit.lastIndexOf(TREASURE_KIT);
-        if (at < 0) return null;
-        String zone = kit.substring(at + TREASURE_KIT.length());
-        if (zone.isEmpty()) return null;
-        for (int k = 0; k < zone.length(); k++) {
-            if (zone.charAt(k) < '0' || zone.charAt(k) > '9') return null;
+    /**
+     * The kit a draft's reward becomes at zone {@code zone}: when the draft's template names zone kits
+     * ({@code zone_kits}, a prefix) and the reward is one of them, the same prefix with the largest n, n at most the
+     * zone, that has a kit ({@code kits}; when it's empty, nothing is known and the zone itself is taken);
+     * otherwise, or when no such kit exists, the reward unchanged (template-format.md, section 2).
+     */
+    static String zoneKit(Map<String, Object> d, String kit, long zone, java.util.Collection<String> kits) {
+        String prefix = Draft.str(d, "zone_kits");
+        if (prefix == null || kit == null || !kit.startsWith(prefix) || kit.length() == prefix.length()) return kit;
+        String z = kit.substring(prefix.length());
+        for (int k = 0; k < z.length(); k++) {
+            if (z.charAt(k) < '0' || z.charAt(k) > '9') return kit;
         }
-        return kit.substring(0, at + TREASURE_KIT.length());
+        if (kits == null || kits.isEmpty()) return prefix + zone;
+        for (long n = zone; n >= 1; n--) {
+            if (kits.contains(prefix + n)) return prefix + n;
+        }
+        return kit;
     }
 
     /** What the game can tell the constructor. Every answer may be null for "don't know", and isn't checked then. */
@@ -136,18 +140,40 @@ public final class Session {
         default Double boonSteps(String effect) {
             return null;
         }
+
+        /** A mod's name for people ({@code Hledjolf:HalsMapper}: its own name), else its id's name part. */
+        default String modName(String mod) {
+            return mod == null ? "?" : mod.substring(mod.indexOf(':') + 1);
+        }
     }
 
     /**
      * @param game    the game whose binding the quest gets ({@code hytale})
-     * @param mapper  whether Hal's Mapper can answer places (its pick buttons work only then)
+     * @param mapper  whether the {@code places} engine (Hal's Mapper) can answer places: its pick buttons, route
+     *                steps and found places work only then
      * @param existing the ids already in the {@code default} pack
+     * @param mods    the mods installed, by id: templates' {@code needs}, {@code unless} and {@code mode_requires}
      */
     public record Context(List<Template> templates, String game, Words words, Catalog catalog, Lookups lookups, boolean mapper,
-            Set<String> existing) {
+            Set<String> existing, Set<String> mods) {
         public Context {
             templates = List.copyOf(templates);
             existing = Set.copyOf(existing);
+            mods = Set.copyOf(mods);
+        }
+
+        /** With no list of mods: Hal's Mapper counts as installed when it can answer places. */
+        public Context(List<Template> templates, String game, Words words, Catalog catalog, Lookups lookups, boolean mapper, Set<String> existing) {
+            this(templates, game, words, catalog, lookups, mapper, existing, mapper ? Set.of(Template.HALS_MAPPER) : Set.of());
+        }
+
+        /** Whether a mod is installed. */
+        public boolean installed(String mod) {
+            if (mod == null) return true;
+            for (String m : mods) {
+                if (m.equalsIgnoreCase(mod)) return true;
+            }
+            return false;
         }
     }
 
@@ -163,7 +189,10 @@ public final class Session {
 
     public record Ok(Readout readout) implements Outcome {}
 
-    /** Nothing changed. {@code code}: {@code invalid}, {@code bounds}, {@code unknown}, {@code exists}, {@code no_draft}, {@code needs_mapper}, {@code later}. */
+    /**
+     * Nothing changed. {@code code}: {@code invalid}, {@code bounds}, {@code unknown}, {@code exists}, {@code no_draft},
+     * {@code needs_mapper}, {@code needs_mod}, {@code later}.
+     */
     public record Refused(String code, String message) implements Outcome {}
 
     /** A save: the quest file, the draft beside it, and the words for the pack's language file. */
@@ -181,11 +210,42 @@ public final class Session {
 
     public Session(Context ctx) {
         this.ctx = ctx;
-        for (Template t : ctx.templates()) templates.put(t.id(), t);
+        for (Template t : ctx.templates()) templates.put(t.fullId(), t);
     }
 
+    /** The templates offered, by full id ({@code <mod>/<id>}), in the order given. */
     public List<Template> templates() {
         return List.copyOf(templates.values());
+    }
+
+    /**
+     * A template by its full id, or by its local id when only one mod has it; a 1.0.0 id ({@code hunt},
+     * {@code treasure}) as {@link Draft#templateId} maps it. Null when there's none.
+     */
+    public Template template(String id) {
+        if (id == null) return null;
+        Template t = templates.get(id);
+        if (t == null) t = templates.get(Draft.templateId(id));
+        if (t != null || id.indexOf('/') > 0) return t;
+        Template only = null;
+        for (Template x : templates.values()) {
+            if (!x.id().equals(id)) continue;
+            if (only != null) return null;
+            only = x;
+        }
+        return only;
+    }
+
+    /**
+     * The mod a saved draft's template comes from when it isn't installed (a Treasure Map without Hal's Mapper):
+     * the draft is kept, listed as needing it, and opens again once it's back. Null when its template is here, or
+     * it's QuestGenerator's own.
+     */
+    public String needsMod(Map<String, Object> savedDraft) {
+        String id = Draft.templateId(Draft.str(savedDraft, "template"));
+        if (id == null || template(id) != null) return null;
+        String mod = id.substring(0, id.indexOf('/'));
+        return mod.equals(Template.OWN) ? null : mod;
     }
 
     /** The draft (a copy). Null before {@code new} or {@code open}. */
@@ -213,10 +273,11 @@ public final class Session {
 
     /** {@code new(template)}: a draft from the template, with an id from its name. */
     public Outcome newDraft(String template, String name) {
-        Template t = templates.get(template);
+        Template t = template(template);
         if (t == null) return new Refused("unknown", "There's no template \"" + template + "\".");
-        Map<String, Object> d = t.start(ctx.mapper());
-        String n = name == null || name.isBlank() ? ctx.words().say("questgenerator.constructor.template." + t.id() + ".name") : name.trim();
+        Map<String, Object> d = t.start(ctx::installed);
+        String key = t.name() != null ? t.name() : t.mod().equals(Template.OWN) ? "questgenerator.constructor.template." + t.id() + ".name" : t.title();
+        String n = name == null || name.isBlank() ? ctx.words().say(key == null ? t.id() : key) : name.trim();
         d.put("name", n);
         d.put("id", freeId(Draft.slug(n)));
         Map<String, Object> before = draft;
@@ -242,9 +303,15 @@ public final class Session {
         if (savedDraft == null || !Draft.FORMAT.equals(savedDraft.get("format"))) {
             return new Refused("unknown", "Only quests made in the constructor can be opened in this build.");
         }
+        String needs = needsMod(savedDraft);
+        if (needs != null) return new Refused("needs_mod", ctx.words().say("questgenerator.constructor.needs_mod", ctx.catalog().modName(needs)));
         Map<String, Object> d = Draft.copy(savedDraft);
         d.remove("format");
         d.remove("format_version");
+        if (d.get("template") instanceof String old) {
+            Template t = template(old);
+            d.put("template", t != null ? t.fullId() : Draft.templateId(old));
+        }
         if (!same) {
             d.put("name", ctx.words().say("questgenerator.constructor.copy_of", Draft.str(d, "name")));
             d.put("id", freeId(Draft.slug(Draft.str(d, "name"))));
@@ -294,9 +361,9 @@ public final class Session {
                 Long z = whole(v, 1, 10);
                 if (z == null) return new Refused("bounds", "The zone is a whole number from 1 to 10.");
                 d.put("zone", z);
-                // A zone's treasure kit follows the zone (the Treasure template defaults to treasure-z<zone>).
-                String kit = treasureKit(Draft.str(d, "reward"));
-                if (kit != null) d.put("reward", kit + Math.min(z, TREASURE_ZONES));
+                // A template's zone kits follow the zone (its zone_kits prefix + the zone).
+                String kit = Draft.str(d, "reward");
+                if (kit != null) d.put("reward", zoneKit(d, kit, z, ctx.catalog().kits()));
             }
             case "band" -> {
                 if (!List.of("errand", "standard", "hard").contains(v)) return bounds(field, v);
@@ -327,8 +394,9 @@ public final class Session {
                 if (Boolean.parseBoolean(v) && Draft.modeLater(d, mode)) {
                     return new Refused("later", ctx.words().say("questgenerator.constructor.mode_later"));
                 }
-                if (Boolean.parseBoolean(v) && Draft.modeNeedsMapper(d, mode) && !ctx.mapper()) {
-                    return new Refused("needs_mapper", ctx.words().say("questgenerator.constructor.needs_mapper"));
+                String needs = Draft.modeNeeds(d, mode);
+                if (Boolean.parseBoolean(v) && !ctx.installed(needs)) {
+                    return new Refused("needs_mod", ctx.words().say("questgenerator.constructor.needs_mod", ctx.catalog().modName(needs)));
                 }
                 modes.put(mode, Boolean.parseBoolean(v));
             }
@@ -467,34 +535,46 @@ public final class Session {
     }
 
     /**
-     * {@code set_mode(mode, field, value)}: a mode's override of a step field: a treasure's {@code hidden}, or any
-     * step's {@code skip} ("true" leaves it out in that mode).
+     * {@code set_mode(mode, field, value)}: a mode's override of a step field ({@link Draft#MODE_FIELDS}): a treasure's
+     * {@code hidden}, any step's {@code reward} (a kit per mode, or empty for the step's own), a route's
+     * {@code light} ("true" or "false"), or any step's {@code skip} ("true" leaves it out in that mode). A value equal
+     * to the step's own removes the override.
      */
     public Outcome setMode(String mode, int n, String field, String value) {
         if (draft == null) return noDraft();
         if (!Draft.modesOn(draft).contains(mode)) return new Refused("bounds", "That mode isn't switched on.");
         if (n < 1 || n > Draft.steps(draft).size()) return noStep(n);
-        if (Draft.SKIP.equals(field)) {
-            if (value != null && !value.isEmpty() && !List.of("true", "false").contains(value)) return bounds(field, value);
-            Map<String, Object> d = Draft.copy(draft);
-            Map<String, Object> ov = Draft.obj(d, "overrides");
-            if (ov == null) {
-                ov = new LinkedHashMap<>();
-                d.put("overrides", ov);
-            }
-            Map<String, Object> m = Draft.obj(ov, mode);
-            if (m == null) {
-                m = new LinkedHashMap<>();
-                ov.put(mode, m);
-            }
-            if ("true".equals(value)) m.put(n + "." + field, "true");
-            else m.remove(n + "." + field);
-            return apply(d, ctx.words().say("questgenerator.constructor.change.mode", ctx.words().say("questgenerator.constructor.mode." + mode), n));
-        }
-        if (!"hidden".equals(field) || StepKind.of(Draft.str(Draft.steps(draft).get(n - 1), "kind")) != StepKind.TREASURE) {
-            return new Refused("unknown", "In this build, a mode can only change where the treasure is hidden, or leave a step out.");
-        }
         Map<String, Object> d = Draft.copy(draft);
+        Map<String, Object> step = Draft.steps(d).get(n - 1);
+        StepKind kind = StepKind.of(Draft.str(step, "kind"));
+        String v = value == null ? "" : value.trim();
+        String own;
+        switch (field) {
+            case Draft.SKIP -> {
+                if (!v.isEmpty() && !List.of("true", "false").contains(v)) return bounds(field, v);
+                own = "false";
+                if (v.isEmpty()) v = "false";
+            }
+            case "hidden" -> {
+                if (kind != StepKind.TREASURE) return new Refused("unknown", "Only a treasure step is hidden.");
+                if (!v.isEmpty() && !List.of("open", "buried").contains(v)) return bounds(field, v);
+                own = Draft.str(step, "hidden");
+            }
+            case "light" -> {
+                if (kind != StepKind.ROUTE) return new Refused("unknown", "Only a route step lights its way.");
+                if (!v.isEmpty() && !List.of("true", "false").contains(v)) return bounds(field, v);
+                own = String.valueOf(Draft.flag(step, "light"));
+            }
+            case "reward" -> {
+                if (!v.isEmpty() && !v.startsWith(Compiler.BOON) && !ctx.catalog().kits().isEmpty() && !ctx.catalog().kits().contains(v)) {
+                    return new Refused("unknown", "There's no kit \"" + v + "\" in Generous Operator's catalog.");
+                }
+                own = Draft.str(step, "reward");
+            }
+            default -> {
+                return new Refused("unknown", "A mode can change where a treasure is hidden, a step's reward, a route's lights, or leave a step out.");
+            }
+        }
         Map<String, Object> ov = Draft.obj(d, "overrides");
         if (ov == null) {
             ov = new LinkedHashMap<>();
@@ -505,9 +585,8 @@ public final class Session {
             m = new LinkedHashMap<>();
             ov.put(mode, m);
         }
-        if (value == null || value.isEmpty() || value.equals(Draft.str(Draft.steps(d).get(n - 1), "hidden"))) m.remove(n + "." + field);
-        else if (!List.of("open", "buried").contains(value)) return bounds(field, value);
-        else m.put(n + "." + field, value);
+        if (v.isEmpty() || v.equals(own)) m.remove(n + "." + field);
+        else m.put(n + "." + field, v);
         return apply(d, ctx.words().say("questgenerator.constructor.change.mode", ctx.words().say("questgenerator.constructor.mode." + mode), n));
     }
 
@@ -737,11 +816,14 @@ public final class Session {
     }
 
     private Map<String, Object> defaults(StepKind k) {
-        Template t = templates.get(Draft.str(draft, "template"));
+        Template t = template(Draft.str(draft, "template"));
         Map<String, Object> d = t == null ? null : Draft.obj(t.defaults(), k.id);
         if (d != null) return d;
-        for (Template other : templates.values()) {
-            d = Draft.obj(other.defaults(), k.id);
+        // A kind the template gives no defaults for takes QuestGenerator's own (template-format.md, section 2),
+        // whatever order the other mods' templates loaded in.
+        for (Template own : templates.values()) {
+            if (!Template.OWN.equals(own.mod())) continue;
+            d = Draft.obj(own.defaults(), k.id);
             if (d != null) return d;
         }
         return null;

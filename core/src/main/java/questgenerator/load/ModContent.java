@@ -29,6 +29,40 @@ public record ModContent(String mod, Map<String, Quest> quests, Map<String, Map<
         return !refused.isEmpty();
     }
 
+    /** Every loaded quest's full id. */
+    public List<String> questIds() {
+        List<String> out = new java.util.ArrayList<>();
+        for (Quest q : quests.values()) out.add(q.fullId());
+        return out;
+    }
+
+    /** The full ids of the loaded quests that aren't silent (the ones a pack's command root can list). */
+    public List<String> listedQuestIds() {
+        List<String> out = new java.util.ArrayList<>();
+        for (Quest q : quests.values()) {
+            if (!q.silent()) out.add(q.fullId());
+        }
+        return out;
+    }
+
+    /** The refusals, one line each (the operator's warnings). */
+    public List<String> refusalLines() {
+        List<String> out = new java.util.ArrayList<>();
+        for (Problem p : problems) {
+            if (p.refused()) out.add(p.line());
+        }
+        return out;
+    }
+
+    /** The warnings that didn't refuse anything, one line each ({@code check} lines in {@code quests.log}). */
+    public List<String> checkLines() {
+        List<String> out = new java.util.ArrayList<>();
+        for (Problem p : problems) {
+            if (!p.refused()) out.add(p.line());
+        }
+        return out;
+    }
+
     /** One line per problem, then a summary line. */
     public String describe() {
         StringBuilder b = new StringBuilder();

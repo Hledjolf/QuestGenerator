@@ -16,7 +16,7 @@ import java.util.function.Consumer;
  * server. Found by reflection through that mod's own class loader, its pattern for optional mods, so neither mod
  * depends on the other. Without it, rewards are skipped and the caller says so.
  */
-final class Rewards {
+final class Rewards implements questgenerator.run.Game.Gifts {
     static final String PLUGIN = "Hledjolf:GenerousOperator";
     private static final String API = "generousoperator.api.GenerousOperatorApi";
 
@@ -106,6 +106,11 @@ final class Rewards {
      * Gives a reward's kits (a list of seasonal variants, or one kit) to a player. {@code done} hears once: null
      * when it was delivered in full, otherwise why not, in plain words.
      */
+    @Override
+    public void give(List<String> kits, String player, String reason, String forMod, Consumer<String> done) {
+        give(kits, player, reason, forMod, null, done);
+    }
+
     void give(List<String> kits, String player, String reason, String forMod, Integer powerLimit, Consumer<String> done) {
         start(() -> forQuest.invoke(null, kits, player, reason, forMod, powerLimit), done);
     }
@@ -201,7 +206,8 @@ final class Rewards {
     }
 
     /** Whether Generous Operator can fill a container ({@code intoContainer}). */
-    boolean canFill() {
+    @Override
+    public boolean canFill() {
         return intoContainer != null;
     }
 
@@ -209,7 +215,8 @@ final class Rewards {
      * Fills the container at a position from the kits ({@code intoContainer}, from the server, for {@code forMod}).
      * {@code done} hears once: null when the kit went in full, otherwise why not.
      */
-    void fill(List<String> kits, String world, int x, int y, int z, String reason, String forMod, Consumer<String> done) {
+    @Override
+    public void fill(List<String> kits, String world, int x, int y, int z, String reason, String forMod, Consumer<String> done) {
         if (intoContainer == null) {
             done.accept("Generous Operator can't fill containers");
             return;

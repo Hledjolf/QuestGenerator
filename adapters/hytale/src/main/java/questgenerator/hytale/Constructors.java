@@ -1,5 +1,6 @@
 package questgenerator.hytale;
 
+import questgenerator.run.Pos;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.Store;
 import com.hypixel.hytale.server.core.asset.type.item.config.Item;
@@ -37,7 +38,8 @@ import questgenerator.run.Instance;
  */
 final class Constructors {
     static final String PERMISSION = "hledjolf.questgenerator.constructor";
-    static final List<String> TEMPLATES = List.of("hunt", "treasure", "errand", "epic");
+    /** Our own templates' order in the window; any mod's others follow, by full id. */
+    static final List<String> OWN_ORDER = List.of("scavenge", "errand", "epic");
 
     private final QuestGeneratorPlugin plugin;
     private final Map<String, ConstructorWindow> windows = new ConcurrentHashMap<>();
@@ -105,7 +107,7 @@ final class Constructors {
                     e.remove(full);
                     e.add(mc);
                     trying.put(player, full);
-                    out.add("test " + full + " of " + HytaleHost.name(player) + " kept across the restart");
+                    out.add("test " + full + " of " + HytaleHost.nameOf(player) + " kept across the restart");
                 } catch (IOException | RuntimeException ex) {
                     out.add("test file " + f.getFileName() + " unreadable: " + ex.getMessage());
                 }
@@ -126,7 +128,8 @@ final class Constructors {
             dropTest(t.getKey());
         }
     }
-    private volatile List<Template> templates;
+    /** Every loaded mod's templates (their {@code questgenerator.templates} sidecars), read at boot and on reload. */
+    private volatile List<Template> templates = List.of();
 
     Constructors(QuestGeneratorPlugin plugin) {
         this.plugin = plugin;
@@ -292,20 +295,69 @@ final class Constructors {
         return kits;
     }
 
-    /** The templates shipped in the jar. */
+    /** The templates offered: every loaded mod's, QuestGenerator's own first. */
     List<Template> templates() {
-        if (templates != null) return templates;
-        List<Template> out = new ArrayList<>();
-        for (String id : TEMPLATES) {
-            try (InputStream in = Constructors.class.getResourceAsStream("/questgenerator/templates/" + id + ".json")) {
-                if (in == null) continue;
-                out.add(Template.read(new String(in.readAllBytes(), StandardCharsets.UTF_8)));
-            } catch (IOException | IllegalArgumentException e) {
-                plugin.warn("The constructor's " + id + " template can't be read: " + e.getMessage());
+        return templates;
+    }
+
+    /** Replaces the templates (boot and reload); windows opened from now on offer these. */
+    void setTemplates(List<Template> ts) {
+        templates = List.copyOf(ts);
+    }
+
+    /**
+     * Every {@code questgenerator.templates} file among the mods' sidecars, each as {@code <mod>/<id>}: a file that
+     * doesn't read (a version this build can't read, a bad step kind) is logged and skipped, and a second template
+     * with the same full id is an error, logged, and the first kept. QuestGenerator's own come first, in
+     * {@link #OWN_ORDER}; the others by full id.
+     */
+    static List<Template> readTemplates(List<QuestFiles.Found> found, java.util.function.Consumer<String> warn) {
+        Map<String, Template> byId = new java.util.TreeMap<>();
+        for (QuestFiles.Found f : found) {
+            for (Map.Entry<String, String> file : f.files().entrySet()) {
+                if (!file.getValue().contains(Template.FORMAT)) continue;
+                Object format;
+                try {
+                    format = questgenerator.json.Json.parseObject(file.getValue()).get("format");
+                } catch (RuntimeException e) {
+                    continue; // not JSON: the quest loader says so
+                }
+                if (!Template.FORMAT.equals(format)) continue;
+                try {
+                    Template t = Template.read(f.mod(), file.getValue());
+                    if (byId.containsKey(t.fullId())) warn.accept(f.where() + ": " + file.getKey() + ": a second template " + t.fullId() + " (the first is kept)");
+                    else byId.put(t.fullId(), t);
+                } catch (IllegalArgumentException e) {
+                    warn.accept(f.where() + ": " + file.getKey() + ": the template can't be read (" + e.getMessage() + "), so it's left out");
+                }
             }
         }
-        templates = List.copyOf(out);
-        return templates;
+        List<Template> out = new ArrayList<>();
+        for (String id : OWN_ORDER) {
+            Template t = byId.remove(Template.OWN + "/" + id);
+            if (t != null) out.add(t);
+        }
+        out.addAll(byId.values());
+        return out;
+    }
+
+    /** The mods installed, by id (templates' needs, unless and mode_requires). */
+    static Set<String> installedMods() {
+        Set<String> out = new java.util.TreeSet<>();
+        try {
+            for (com.hypixel.hytale.server.core.plugin.PluginBase p : com.hypixel.hytale.server.core.plugin.PluginManager.get().getPlugins()) {
+                out.add(p.getIdentifier().toString());
+            }
+            com.hypixel.hytale.server.core.asset.AssetModule am = com.hypixel.hytale.server.core.asset.AssetModule.get();
+            if (am != null) {
+                for (com.hypixel.hytale.assetstore.AssetPack pack : am.getAssetPacks()) {
+                    if (pack.getName() != null) out.add(pack.getName());
+                }
+            }
+        } catch (RuntimeException e) {
+            // what's listed so far
+        }
+        return out;
     }
 
     /** Opens the constructor for an author, on a default-pack quest if given. Returns null when it opened, or why not. */
@@ -323,7 +375,7 @@ final class Constructors {
 
     private ConstructorWindow window(String player) {
         Session s = new Session(new Session.Context(templates(), "hytale", WORDS, CATALOG, QuestFiles.LOOKUPS, mapper(),
-                DefaultPack.ids(plugin.getDataDirectory())));
+                DefaultPack.ids(plugin.getDataDirectory()), installedMods()));
         return new ConstructorWindow(s, new Env(player));
     }
 
@@ -411,15 +463,15 @@ final class Constructors {
     void left(String player) {
         awaitingNpc.remove(player);
         String q = trying.get(player);
-        if (q != null) plugin.questLog("constructor: " + HytaleHost.name(player) + " left; test " + q + " kept, paused until they're back");
+        if (q != null) plugin.questLog("constructor: " + HytaleHost.nameOf(player) + " left; test " + q + " kept, paused until they're back");
         // A finished test's opened chests are only remembered until a restart, so they're put back now, as before.
         putBack(player);
     }
 
     /** Puts back the opened chests an author's finished tests left. */
     private int putBack(String player) {
-        int n = HytaleHost.clearLeftovers(player);
-        if (n > 0) plugin.questLog("constructor: " + HytaleHost.name(player) + "'s finished test: " + n + " opened chest(s) put back");
+        int n = plugin.director() == null ? 0 : plugin.director().clearLeftovers(player);
+        if (n > 0) plugin.questLog("constructor: " + HytaleHost.nameOf(player) + "'s finished test: " + n + " opened chest(s) put back");
         return n;
     }
 
@@ -429,11 +481,15 @@ final class Constructors {
      */
     String selfCheck() {
         List<Template> ts = templates();
-        if (ts.size() != TEMPLATES.size()) throw new IllegalStateException("only " + ts.size() + " of " + TEMPLATES.size() + " templates read");
+        for (String own : OWN_ORDER) {
+            boolean found = ts.stream().anyMatch(t -> t.fullId().equals(Template.OWN + "/" + own));
+            if (!found) throw new IllegalStateException("QuestGenerator's own " + own + " template didn't read");
+        }
         int commands = 0;
+        Set<String> mods = installedMods();
         for (Template t : ts) {
-            Session s = new Session(new Session.Context(ts, "hytale", WORDS, CATALOG, QuestFiles.LOOKUPS, mapper(), Set.of()));
-            if (s.newDraft(t.id(), null) instanceof Session.Refused r) throw new IllegalStateException(t.id() + ": " + r.message());
+            Session s = new Session(new Session.Context(ts, "hytale", WORDS, CATALOG, QuestFiles.LOOKUPS, mapper(), Set.of(), mods));
+            if (s.newDraft(t.fullId(), null) instanceof Session.Refused r) throw new IllegalStateException(t.fullId() + ": " + r.message());
             ConstructorWindow w = new ConstructorWindow(s, new ConstructorWindow.Env() {
                 public ConstructorWindow.Where here() { return null; }
                 public String heldItem() { return null; }
@@ -449,7 +505,9 @@ final class Constructors {
             w.onEvent("section", Map.of("N", "1"));
             commands += UiTranslate.translateCounts(w.open())[0];
         }
-        return ts.size() + " templates, " + commands + " UI commands";
+        List<String> ids = new ArrayList<>();
+        for (Template t : ts) ids.add(t.fullId());
+        return ts.size() + " templates (" + String.join(", ", ids) + "), " + commands + " UI commands";
     }
 
     void warn(String s) {
@@ -470,7 +528,7 @@ final class Constructors {
 
         @Override
         public ConstructorWindow.Where here() {
-            HytaleHost.Pos p = HytaleHost.entityPos(player);
+            Pos p = HytaleHost.posOf(player);
             return p == null ? null : new ConstructorWindow.Where(p.world(), p.x(), p.y(), p.z());
         }
 
@@ -538,7 +596,7 @@ final class Constructors {
             if (in == null) return "The test is already running.";
             trying.put(player, full);
             keepTest(player, full, c);
-            plugin.questLog("constructor: " + HytaleHost.name(player) + " is trying " + full + (mode == null ? "" : " (" + mode + ")"));
+            plugin.questLog("constructor: " + HytaleHost.nameOf(player) + " is trying " + full + (mode == null ? "" : " (" + mode + ")"));
             return "Trying it" + (mode == null ? "" : " in " + mode) + ": close this window and play. No rewards are given; Stop cleans everything up.";
         }
 
@@ -551,7 +609,7 @@ final class Constructors {
             if ((q == null || e == null) && chests > 0) return "Cleaned up: the opened chest from your last test is put back.";
             if (q == null || e == null) return null;
             e.remove(q);
-            plugin.questLog("constructor: " + HytaleHost.name(player) + " stopped " + q);
+            plugin.questLog("constructor: " + HytaleHost.nameOf(player) + " stopped " + q);
             return "Stopped, and cleaned up: hidden items removed, placed blocks put back.";
         }
 
@@ -577,7 +635,7 @@ final class Constructors {
             } catch (IOException ex) {
                 return "Couldn't save: " + ex.getMessage();
             }
-            plugin.questLog("constructor: " + HytaleHost.name(player) + " saved default/" + s.id());
+            plugin.questLog("constructor: " + HytaleHost.nameOf(player) + " saved default/" + s.id());
             String reloaded = plugin.reload();
             return "Saved as default/" + s.id() + ". " + reloaded + " Start it with /quest start default/" + s.id() + " or from the Quest Log.";
         }

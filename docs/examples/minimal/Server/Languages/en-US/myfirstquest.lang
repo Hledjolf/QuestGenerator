@@ -1,0 +1,5 @@
+logs.title = Firewood
+logs.summary = Bring in five logs before dark.
+logs.gather = Collect five logs from any tree.
+logs.gather.show = Logs in your bag
+logs.done = That'll keep the fire going.

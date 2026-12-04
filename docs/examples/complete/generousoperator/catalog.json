@@ -1,0 +1,18 @@
+{
+  "format": "generousoperator.catalog",
+  "format_version": "1.1",
+  "mod": { "id": "YourName:LanternsForTheVillage" },
+  "kits": [
+    {
+      "id": "lantern-thanks",
+      "name": "A villager's thanks",
+      "description": "The reward for lighting the village: bread and a copper bar.",
+      "group": "Quests",
+      "tags": [ "quest" ],
+      "items": [
+        { "id": "Food_Bread", "count": 3 },
+        { "id": "Ingredient_Bar_Copper", "count": 2 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "Group": "YourName",
+  "Name": "LanternsForTheVillage",
+  "Version": "1.0.0",
+  "Description": "A short quest pack for QuestGenerator: torches for a Kweebec village.",
+  "Authors": [ { "Name": "YourName" } ],
+  "ServerVersion": "*",
+  "OptionalDependencies": {
+    "Hledjolf:QuestGenerator": ">=1.0.0",
+    "Hledjolf:GenerousOperator": ">=1.1.0"
+  }
+}

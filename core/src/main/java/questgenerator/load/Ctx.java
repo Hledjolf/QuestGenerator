@@ -302,7 +302,7 @@ final class Ctx {
         for (String k : map.keySet()) {
             if (read.contains(k)) continue;
             if (RESERVED_FIELDS.contains(k)) r.refuse(Problem.UNKNOWN_FIELD, at(k), "\"" + k + "\" is reserved for a later format (section 13)");
-            else r.refuse(Problem.UNKNOWN_FIELD, at(k), "\"" + k + "\" isn't a field here in format 1.0");
+            else r.refuse(Problem.UNKNOWN_FIELD, at(k), "\"" + k + "\" isn't a field here in format " + ContentLoader.MAJOR + "." + ContentLoader.MINOR);
         }
     }
 

@@ -52,6 +52,8 @@ final class QuestReader {
         Parts.Declared d = new Parts.Declared();
         Quest.Availability availability = availability(q.obj("availability", true), d, shared);
         Set<String> engines = engines(q);
+        Quest.Showcase showcase = showcase(q, availability);
+        boolean retired = Boolean.TRUE.equals(q.bool("retired", false));
 
         Map<String, Quest.Thing> things = new LinkedHashMap<>();
         for (Map.Entry<String, Ctx> e : q.entries("things", "thing").entrySet()) {
@@ -111,7 +113,7 @@ final class QuestReader {
 
         Quest partial = new Quest(r.mod, r.file, id == null ? "" : id, type, title, summary, silent, banners, modes,
                 zone == null ? 1 : zone, band, scope, availability, engines, things, items, facts, aliases, setup,
-                cleanup, steps, exports == null ? List.of() : exports, timeLimit, Map.of());
+                cleanup, steps, exports == null ? List.of() : exports, timeLimit, Map.of(), showcase, retired);
         if (!silent || partial.hasRewards()) {
             String why = silent ? "a silent quest that gives rewards needs it, for reward sizing" : "it's required here";
             if (zone == null && !q.has("zone")) q.invalid(null, "\"zone\" is missing: " + why);
@@ -140,13 +142,76 @@ final class QuestReader {
 
         Quest quest = new Quest(r.mod, r.file, id, type, title, summary, silent, banners, modes, partial.zone(), band, scope,
                 availability, engines, things, items, facts, aliases, setup, cleanup, steps, partial.exports(),
-                timeLimit, bindings);
+                timeLimit, bindings, showcase, retired);
         resolve(quest, d, r);
         aliasCycles(quest, r);
         return quest;
     }
 
     // ---- top-level parts ----------------------------------------------------------------------------------
+
+    /** Section 3.8. A showcase quest is listed in the Showcase tab, so a player starts it there: by offer or command. */
+    private static Quest.Showcase showcase(Ctx q, Quest.Availability availability) {
+        Ctx s = q.obj("showcase", false);
+        if (s == null) return null;
+        String kind = s.choice("kind", null, Quest.Showcase.FIRST, Quest.Showcase.WHATS_NEW, Quest.Showcase.INTEGRATION);
+        String version = null;
+        if (Quest.Showcase.WHATS_NEW.equals(kind)) {
+            version = s.str("version", true);
+            if (version != null && !Quest.Showcase.isVersion(version)) {
+                s.invalid("version", "\"version\" is the mod's version whose features it shows, such as \"1.1.0\"");
+                version = null;
+            }
+        } else {
+            s.notHere("version", "goes with \"kind\": \"whats_new\"");
+            s.raw("version");
+        }
+        List<String> with = List.of();
+        if (Quest.Showcase.INTEGRATION.equals(kind)) {
+            with = partners(s);
+        } else {
+            s.notHere("with", "goes with \"kind\": \"integration\"");
+            s.raw("with");
+        }
+        Long order = s.whole("order", 0L, false, -Names.MAX_WHOLE);
+        s.finish();
+        String why = "a showcase quest is started from the Showcase tab, so its \"start\" is \"offer\" or \"command\", not ";
+        if (availability.entries().isEmpty()) {
+            String start = availability.start();
+            if (start != null && !startsFromTab(start)) q.r.refuse(Problem.INVALID, "/availability/start", why + "\"" + start + "\"");
+        }
+        for (Quest.Entry e : availability.entries()) {
+            if (!startsFromTab(e.start())) q.r.refuse(Problem.INVALID, Ctx.child(e.pointer(), "start"), why + "\"" + e.start() + "\"");
+        }
+        return kind == null ? null : new Quest.Showcase(kind, version, order == null ? 0 : order, with);
+    }
+
+    /** The partner mods of an {@code integration} showcase quest: at least one, each once, never the quest's own mod. */
+    private static List<String> partners(Ctx s) {
+        Object v = s.raw("with");
+        if (!(v instanceof List<?> l) || l.isEmpty()) {
+            s.invalid(v == null ? null : "with", "an integration showcase quest names its partner mods in \"with\": a list of at least one mod id (\"Hledjolf:KnowItAll\")");
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (int k = 0; k < l.size(); k++) {
+            String where = Ctx.child(s.at("with"), k);
+            if (!(l.get(k) instanceof String mod) || !Names.isModId(mod)) {
+                s.r.refuse(Problem.INVALID, where, "not a mod id (\"Hledjolf:KnowItAll\"): " + Ctx.describe(l.get(k)));
+            } else if (mod.equalsIgnoreCase(s.r.mod)) {
+                s.r.refuse(Problem.INVALID, where, "\"with\" names the other mods, not the quest's own");
+            } else if (out.contains(mod)) {
+                s.r.refuse(Problem.INVALID, where, mod + " is in \"with\" twice");
+            } else {
+                out.add(mod);
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static boolean startsFromTab(String start) {
+        return "offer".equals(start) || "command".equals(start);
+    }
 
     private static Quest.Modes modes(Ctx m) {
         if (m == null) return null;
@@ -291,13 +356,13 @@ final class QuestReader {
         Object v = q.raw("engines");
         if (v == null) return out;
         if (!(v instanceof List<?> l)) {
-            q.invalid("engines", "\"engines\" is a list of \"rewards\" and \"effects\"");
+            q.invalid("engines", "\"engines\" is a list of \"rewards\", \"effects\" and \"spells\"");
             return out;
         }
         for (int k = 0; k < l.size(); k++) {
             Object e = l.get(k);
-            if (("rewards".equals(e) || "effects".equals(e)) && out.add((String) e)) continue;
-            q.r.refuse(Problem.INVALID, Ctx.child(q.at("engines"), k), "each engine is \"rewards\" or \"effects\", listed once; found " + Ctx.describe(e));
+            if (("rewards".equals(e) || "effects".equals(e) || "spells".equals(e)) && out.add((String) e)) continue;
+            q.r.refuse(Problem.INVALID, Ctx.child(q.at("engines"), k), "each engine is \"rewards\", \"effects\" or \"spells\", listed once; found " + Ctx.describe(e));
         }
         return out;
     }

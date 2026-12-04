@@ -51,6 +51,13 @@ public final class Json {
         return b.toString();
     }
 
+    /** As {@link #write(Object)}, on one line (an event's payload, a log). */
+    public static String writeLine(Object v) {
+        StringBuilder b = new StringBuilder();
+        write(b, v, 2);
+        return b.toString();
+    }
+
     private static void write(StringBuilder b, Object v, int depth) {
         if (v == null) {
             b.append("null");

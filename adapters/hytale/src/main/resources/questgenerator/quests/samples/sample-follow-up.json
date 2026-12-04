@@ -1,0 +1,171 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.1",
+  "kind": "quest",
+  "id": "sample-follow-up",
+  "type": "side",
+  "title": "questgenerator.sample.12.title",
+  "summary": "questgenerator.sample.12.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 12
+  },
+  "modes": {
+    "list": [
+      {
+        "id": "easy",
+        "title": "questgenerator.sample.12.mode.easy"
+      },
+      {
+        "id": "medium",
+        "title": "questgenerator.sample.12.mode.medium"
+      }
+    ],
+    "default": "easy",
+    "chosen_by": "player"
+  },
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always",
+    "requires": {
+      "type": "quest",
+      "quest": "sample-errand",
+      "is": "complete",
+      "hint": "questgenerator.sample.12.after"
+    }
+  },
+  "engines": [
+    "rewards"
+  ],
+  "things": {
+    "chest": {
+      "kind": "block"
+    }
+  },
+  "aliases": {
+    "stash": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        24,
+        0,
+        0
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "remembered",
+      "journal": "questgenerator.sample.12.remembered",
+      "objectives": [
+        {
+          "type": "wait",
+          "for": "2s",
+          "show": "questgenerator.sample.12.remembered.show",
+          "hint": "questgenerator.sample.12.remembered.hint"
+        }
+      ],
+      "on_complete": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.12.thank",
+          "if": {
+            "type": "export",
+            "quest": "sample-errand",
+            "fact": "manner",
+            "op": "eq",
+            "value": "thank"
+          }
+        },
+        {
+          "do": "message",
+          "line": "questgenerator.sample.12.hurry",
+          "if": {
+            "type": "export",
+            "quest": "sample-errand",
+            "fact": "manner",
+            "op": "eq",
+            "value": "hurry"
+          }
+        }
+      ]
+    },
+    {
+      "id": "chest",
+      "journal": "questgenerator.sample.12.chest",
+      "requires": {
+        "type": "step",
+        "step": "remembered",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "use",
+          "block": "chest",
+          "at": "stash",
+          "within": 2,
+          "show": "questgenerator.sample.12.chest.show",
+          "hint": "questgenerator.sample.12.chest.hint"
+        }
+      ],
+      "on_start": [
+        {
+          "do": "place_block",
+          "block": "chest",
+          "at": "stash",
+          "fill": "sample-stash"
+        },
+        {
+          "do": "highlight",
+          "alias": "stash",
+          "if": {
+            "type": "fact",
+            "fact": "mode",
+            "op": "eq",
+            "value": "easy"
+          }
+        },
+        {
+          "do": "marker",
+          "alias": "stash",
+          "style": "exact",
+          "if": {
+            "type": "fact",
+            "fact": "mode",
+            "op": "eq",
+            "value": "easy"
+          }
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "chest",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.12.done"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "chest": {
+          "block": "Furniture_Crude_Chest_Small"
+        }
+      }
+    }
+  }
+}

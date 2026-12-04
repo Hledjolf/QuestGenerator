@@ -155,7 +155,7 @@ public final class ConstructorWindow {
             case "set" -> {
                 Object rewardBefore = session.draft() == null ? null : session.draft().get("reward");
                 status = say(session.set(field, value), "");
-                // A typed zone can change the treasure reward (Session.treasureKit): then the Reward list redraws too.
+                // A typed zone can change a zone-kit reward (Session.zoneKit): then the Reward list redraws too.
                 full = !isTyped(field) || (session.draft() != null && !Objects.equals(rewardBefore, session.draft().get("reward")));
             }
             case "step" -> {
@@ -208,7 +208,7 @@ public final class ConstructorWindow {
                 env.awaitNpc();
             }
             case "mode" -> status = say(session.set("mode." + str(data.get("Mode")), value), "");
-            case "override" -> status = say(session.setMode(str(data.get("Mode")), n, "hidden", str(value)), "");
+            case "override" -> status = say(session.setMode(str(data.get("Mode")), n, data.get("Field") == null ? "hidden" : str(data.get("Field")), str(value)), "");
             case "add" -> {
                 Session.Outcome o = session.addStep(str(value));
                 status = say(o, "");
@@ -291,7 +291,7 @@ public final class ConstructorWindow {
         for (Template t : session.templates()) {
             ops.append("#List", QuestLogWindow.LIST_ROW);
             ops.text("#List[" + i + "] #Label", words.say(t.title()));
-            ops.bind("#List[" + i + "] #Button", "Activating", Map.of("Action", "template", "Template", t.id()));
+            ops.bind("#List[" + i + "] #Button", "Activating", Map.of("Action", "template", "Template", t.fullId()));
             i++;
         }
         Set<String> saved = env.savedIds();
@@ -303,12 +303,14 @@ public final class ConstructorWindow {
         }
         for (String id : saved) {
             ops.append("#List", QuestLogWindow.LIST_ROW);
-            ops.text("#List[" + i + "] #Label", id);
+            // A draft whose template's mod isn't installed (a Treasure Map without Hal's Mapper) is kept, and says so.
+            String needs = session.needsMod(env.savedDraft(id));
+            ops.text("#List[" + i + "] #Label", needs == null ? id : id + " (needs " + session.context().catalog().modName(needs) + ")");
             ops.bind("#List[" + i + "] #Button", "Activating", Map.of("Action", "open", "Quest", id));
             i++;
         }
         ops.text("#Heading", "Quest constructor");
-        ops.text("#Meta", "Hunt: hidden items to find. Treasure: a chest to find, Easy, Medium or Hard. Errand: plain steps one after another."
+        ops.text("#Meta", "Each template is described below. Mods can add their own."
                 + (back ? " Your draft is kept until you start another." : ""));
         int r = 0;
         for (Template t : session.templates()) {
@@ -368,9 +370,10 @@ public final class ConstructorWindow {
         rows.section("Modes");
         Map<String, Object> modes = Draft.obj(d, "modes");
         for (String m : Draft.MODES) {
-            // Treasure's Medium and Hard need Hal's Mapper (constructor.md 2, 2026-11-14): greyed without it.
+            // A mode that needs a mod the server doesn't have (the template's mode_requires) is greyed without it.
+            String mod = Draft.modeNeeds(d, m);
             String needs = Draft.modeLater(d, m) ? " (" + words.say(Draft.LATER_NOTE) + ")"
-                    : Draft.modeNeedsMapper(d, m) && !session.context().mapper() ? " (needs Hal's Mapper)" : "";
+                    : !session.context().installed(mod) ? " (needs " + session.context().catalog().modName(mod) + ")" : "";
             rows.check(words.say("questgenerator.constructor.mode." + m) + needs, "mode", Map.of("Mode", m), modes != null && Boolean.TRUE.equals(modes.get(m)));
         }
         List<String> on = Draft.modesOn(d);
@@ -378,7 +381,7 @@ public final class ConstructorWindow {
             List<UiOps.Entry> es = new ArrayList<>();
             for (String m : on) es.add(e(words.say("questgenerator.constructor.mode." + m), m));
             rows.choice("Started in", "set", Map.of("Field", "default_mode"), Draft.str(d, "default_mode"), es,
-                    "The mode /quest start and Try it use. A treasure step can be hidden differently in each mode (on its tab).");
+                    "The mode /quest start and Try it use. A step's reward, a route's lights and where a treasure is hidden can differ in each mode (on the step's tab).");
         }
     }
 
@@ -404,15 +407,24 @@ public final class ConstructorWindow {
                 case NPC -> rows.pick(label, "step", p, Draft.str(s, f.name()), "Next NPC", "npc", "The NPC role's id; Next NPC closes this window until you use one.");
                 case BLOCK -> rows.pick(label, "step", p, Draft.str(s, f.name()), "Look", "look", "The block's id; Look takes the block you looked at before opening this window.");
                 case WHOLE -> rows.text(label, "step", p, String.valueOf(Draft.whole(s, f.name(), f.min())), null);
-                case BOOL -> rows.check(label, "step", p, Draft.flag(s, f.name()));
+                case BOOL -> {
+                    rows.check(label, "step", p, Draft.flag(s, f.name()));
+                    if (kind == StepKind.ROUTE && "light".equals(f.name())) {
+                        List<UiOps.Entry> yn = List.of(e("Lit", "true"), e("Not lit", "false"));
+                        for (Map.Entry<String, String> m : Draft.byMode(d, n - 1, "light", String.valueOf(Draft.flag(s, "light"))).entrySet()) {
+                            rows.choice(words.say("questgenerator.constructor.mode." + m.getKey()) + ": lights", "override",
+                                    Map.of("N", nn, "Mode", m.getKey(), "Field", "light"), m.getValue(), yn, null);
+                        }
+                    }
+                }
                 case CHOICE -> {
                     List<UiOps.Entry> es = new ArrayList<>();
                     for (String c : f.choices()) es.add(e(words.say("questgenerator.constructor.hidden." + c), c));
                     rows.choice(label, "step", p, Draft.str(s, f.name()), es, null);
                     if (kind == StepKind.TREASURE && "hidden".equals(f.name())) {
                         for (Map.Entry<String, String> m : Draft.byMode(d, n - 1, "hidden", Draft.str(s, "hidden")).entrySet()) {
-                            rows.choice(words.say("questgenerator.constructor.mode." + m.getKey()) + ": hidden", "override", Map.of("N", nn, "Mode", m.getKey()),
-                                    m.getValue(), es, null);
+                            rows.choice(words.say("questgenerator.constructor.mode." + m.getKey()) + ": hidden", "override",
+                                    Map.of("N", nn, "Mode", m.getKey(), "Field", "hidden"), m.getValue(), es, null);
                         }
                     }
                 }
@@ -425,6 +437,11 @@ public final class ConstructorWindow {
         rows.text(words.say("questgenerator.constructor.field.hint"), "step", Map.of("N", nn, "Field", "hint"), Draft.str(s, "hint"), "Shown under the step in the Quest Log, if hints are on.");
         rows.text("Time limit (s)", "step", Map.of("N", nn, "Field", "time_limit"), String.valueOf(Draft.whole(s, "time_limit", 0)), "0: none. When it runs out, the quest fails.");
         rows.choice("Reward for this step", "step", Map.of("N", nn, "Field", "reward"), Draft.str(s, "reward") == null ? "" : Draft.str(s, "reward"), kits(), null);
+        // A kit per mode (a Treasure Map's Easy and Medium chests).
+        for (Map.Entry<String, String> m : Draft.byMode(d, n - 1, "reward", Draft.str(s, "reward")).entrySet()) {
+            rows.choice(words.say("questgenerator.constructor.mode." + m.getKey()) + ": reward", "override",
+                    Map.of("N", nn, "Mode", m.getKey(), "Field", "reward"), m.getValue() == null ? "" : m.getValue(), kits(), null);
+        }
     }
 
     /** A place field: a dropdown of kinds of place, a Here button, and the offset from where the quest starts. */
@@ -677,9 +694,8 @@ public final class ConstructorWindow {
     }
 
     private String templateName(String id) {
-        for (Template t : session.templates()) {
-            if (t.id().equals(id)) return words.say(t.title());
-        }
+        Template t = session.template(id);
+        if (t != null) return words.say(t.title());
         return id == null ? "none" : id;
     }
 

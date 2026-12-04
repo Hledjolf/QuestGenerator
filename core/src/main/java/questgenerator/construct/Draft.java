@@ -63,14 +63,34 @@ public final class Draft {
         return p == null ? Map.of() : p;
     }
 
-    /** Whether a mode needs Hal's Mapper ({@code "mode_requires": { "<mode>": "halsmapper" }}, 2026-11-14). */
-    public static boolean modeNeedsMapper(Map<String, Object> d, String mode) {
+    /** The mod a mode needs ({@code "mode_requires": { "<mode>": "<mod id>" }}), or null. */
+    public static String modeNeeds(Map<String, Object> d, String mode) {
         Map<String, Object> r = obj(d, "mode_requires");
-        return r != null && "halsmapper".equals(r.get(mode));
+        return r == null ? null : Template.modOf(r.get(mode));
     }
 
-    /** A mode's override that leaves a step out ({@code "<n>.skip": "true"}, Treasure's Medium has no route). */
+    /** A mode's override that leaves a step out ({@code "<n>.skip": "true"}: a Treasure Map's Medium has no route). */
     public static final String SKIP = "skip";
+
+    /**
+     * The step fields a mode may set ({@code overrides.<mode>."<n>.<field>"}): a treasure's {@code hidden}, any step's
+     * {@code reward} (a kit per mode), a route's {@code light}, and {@code skip}.
+     */
+    public static final List<String> MODE_FIELDS = List.of("hidden", "reward", "light", SKIP);
+
+    /**
+     * A draft's template id as 1.0.1 names it: qualified ({@code <mod>/<id>}). Drafts saved by 1.0.0 say
+     * {@code hunt}, {@code errand}, {@code epic} or {@code treasure}: Hunt is now Scavenge, and Treasure is Hal's
+     * Mapper's Treasure Map.
+     */
+    public static String templateId(String saved) {
+        if (saved == null || saved.indexOf('/') > 0) return saved;
+        return switch (saved) {
+            case "hunt" -> Template.OWN + "/scavenge";
+            case "treasure" -> Template.HALS_MAPPER + "/treasure-map";
+            default -> Template.OWN + "/" + saved;
+        };
+    }
 
     /** The note key a mode that's coming later is shown with (3.7). */
     public static final String LATER_NOTE = "questgenerator.mode.later";

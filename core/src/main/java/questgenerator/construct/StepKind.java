@@ -9,7 +9,7 @@ import java.util.List;
  */
 public enum StepKind {
     GOTO("goto", f("place", Type.PLACE), f("within", Type.WHOLE, 1, 64)),
-    ROUTE("route", f("from", Type.PLACE), f("to", Type.PLACE), f("checkpoints", Type.BOOL)),
+    ROUTE("route", f("from", Type.PLACE), f("to", Type.PLACE), f("checkpoints", Type.BOOL), f("light", Type.BOOL)),
     FIND("find", f("item", Type.ITEM), f("count", Type.WHOLE, 1, 64), f("area", Type.AREA)),
     GATHER("gather", f("item", Type.ITEM), f("count", Type.WHOLE, 1, 999)),
     HAND_IN("hand_in", f("item", Type.ITEM), f("count", Type.WHOLE, 1, 999), f("npc", Type.NPC), f("place", Type.PLACE)),

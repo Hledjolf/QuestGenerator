@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://hledjolf.github.io/questgenerator/quest-format-1.0.schema.json",
-  "title": "questgenerator.quests 1.0",
-  "description": "JSON Schema for QuestGenerator's quest file format, contract questgenerator.quests 1.0 (quest-format.md). One file is a quest, binding, giver or dialogue, chosen by kind. Where the format was ambiguous the stricter reading was taken, noted with $comment at that spot. Not checked here (the loader's job): unknown_ref (facts, aliases, things, steps, options, entries, modes, spawn groups, objectives, dialogues, nodes and other mods' ids must exist; a step condition's quest must be a silent quest; a dialogue's quest-bound names need its quest); kinds of referenced things, aliases and facts (an item vs items vs block vs npc thing, an npc vs location vs area vs route alias, <route>.next only on a route, a number fact for add, count_into, tally, a text fact for describe.into, an instance or server fact for an objective's count and contribute.into); the binding file's quest exists and every declared thing is bound (unbound_thing) with a body of the right kind, and an npc description without spawn is never spawned; duplicate_binding; unique local ids within a quest (options unique within their step, entry and mode ids unique) and unique quest, giver and dialogue ids within a mod; graph checks: unreachable, dead_end (per entry, per mode and over every combination of choices), cycle (without repeatable); lost_item; unknown_mode (modes.default and start_quest.mode in the list); need not above the number of objectives or options; choose_for only on shared quests; this only inside on_each and option actions (say.npc, despawn.this, subject); protect: owner needs scope.setup per-player; route min <= max; exports name declared facts; offer is one of the giver's offers; offers name quests with availability.start giver; finish only meaningful with shared progress beyond the scope object itself; a position's length matching the game's coordinates; translation keys existing (missing_text) and all other warnings (invisible_blocker, engine_not_listed, excessive, takes_items, foreclosed, silent_closure); dormancy (engines, bindings, Hal's Mapper capabilities, unknown damage causes); format_version major/minor handling beyond the pattern; files with another format are ignored by the loader, not refused.",
+  "$id": "https://hledjolf.github.io/questgenerator/quest-format-1.1.schema.json",
+  "title": "questgenerator.quests 1.1",
+  "description": "JSON Schema for QuestGenerator's quest file format, contract questgenerator.quests 1.1 (quest-format.md). One file is a quest, binding, giver or dialogue, chosen by kind. Where the format was ambiguous the stricter reading was taken, noted with $comment at that spot. Not checked here (the loader's job): unknown_ref (facts, aliases, things, steps, options, entries, modes, spawn groups, objectives, dialogues, nodes and other mods' ids must exist; a step condition's quest must be a silent quest; a dialogue's quest-bound names need its quest); kinds of referenced things, aliases and facts (an item vs items vs block vs npc thing, an npc vs location vs area vs route alias, <route>.next only on a route, a number fact for add, count_into, tally, a text fact for describe.into, an instance or server fact for an objective's count and contribute.into); the binding file's quest exists and every declared thing is bound (unbound_thing) with a body of the right kind, and an npc description without spawn is never spawned; duplicate_binding; unique local ids within a quest (options unique within their step, entry and mode ids unique) and unique quest, giver and dialogue ids within a mod; graph checks: unreachable, dead_end (per entry, per mode and over every combination of choices), cycle (without repeatable); lost_item; unknown_mode (modes.default and start_quest.mode in the list); need not above the number of objectives or options; choose_for, leaderboard, contribute and a reward's to: top only on shared quests; a player alias, anchor: player, and a search without near refused on shared quests; this only inside on_each and option actions (say.npc, despawn.this, subject); protect: owner needs scope.setup per-player; route min <= max; exports name declared facts; offer is one of the giver's offers; offers name quests with availability.start giver; finish only meaningful with shared progress beyond the scope object itself; a position's length matching the game's coordinates; translation keys existing (missing_text) and all other warnings (invisible_blocker, engine_not_listed, excessive, takes_items, foreclosed, silent_closure, retired_reference); dormancy (engines, bindings, Hal's Mapper capabilities, unknown damage causes); format_version major/minor handling beyond the pattern; files with another format are ignored by the loader, not refused.",
   "oneOf": [
     {
       "$ref": "#/$defs/quest_file"
@@ -26,8 +26,8 @@
     },
     "content_id": {
       "type": "string",
-      "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*:[A-Za-z0-9][A-Za-z0-9_.-]*/)?[a-z0-9][a-z0-9_-]{0,63}$",
-      "$comment": "1.2: a local id, or <mod id>/<local id>. The doc never defines a mod id's spelling; this takes the example's shape (Hledjolf:CalendarSeasons): two parts joined by one colon. Used for quest, giver, dialogue, kit, effect, occasion and macro ids.",
+      "pattern": "^([A-Za-z0-9:._-]{1,128}/)?[a-z0-9][a-z0-9_-]{0,63}$",
+      "$comment": "1.2: a local id, or <mod id>/<local id>. The doc never defines a mod id's spelling; this takes the reader's (Names.isModId): letters, digits and : . _ -, at most 128 characters (Hledjolf:CalendarSeasons). Used for quest, kit, effect, occasion ids and qualified place names.",
       "description": "Content id: local id, or <mod id>/<local id> for another mod's content."
     },
     "location_ref": {
@@ -82,13 +82,13 @@
     },
     "duration": {
       "type": "string",
-      "pattern": "^(game:)?(0|[1-9][0-9]*)[smhd]$",
+      "pattern": "^(game:)?(0|[1-9][0-9]{0,15})[smhd]$",
       "description": "1.4: whole number and unit s/m/h/d, real time unless prefixed game:. Plain numbers are refused."
     },
     "dice": {
       "type": "string",
-      "pattern": "^[1-9][0-9]*d[1-9][0-9]*(x[1-9][0-9]*)?([+-](0|[1-9][0-9]*))?$",
-      "$comment": "1.5 defers dice to Generous Operator's tables and gives only 4d6+20, 1d4+1, 3d6x10. Stricter reading: NdM, then optional xK, then optional +/-B, in that order.",
+      "pattern": "^[1-9][0-9]{0,8}d[1-9][0-9]{0,8}([+-](0|[1-9][0-9]{0,8})|x[1-9][0-9]{0,8})?$",
+      "$comment": "1.5 defers dice to Generous Operator's tables and gives only 4d6+20, 1d4+1, 3d6x10. As the reader (Count.Dice.parse): NdM, then at most one of +B, -B or xK.",
       "description": "Dice expression (1.5)."
     },
     "count": {
@@ -120,19 +120,19 @@
             },
             "per_player": {
               "type": "integer",
-              "minimum": -9007199254740992,
+              "minimum": 0,
               "maximum": 9007199254740992,
               "default": 0
             },
             "min": {
               "type": "integer",
-              "minimum": -9007199254740992,
+              "minimum": 0,
               "maximum": 9007199254740992,
               "default": 0
             },
             "max": {
               "type": "integer",
-              "minimum": -9007199254740992,
+              "minimum": 0,
               "maximum": 9007199254740992
             }
           },
@@ -198,6 +198,28 @@
     "alias_name": {
       "$ref": "#/$defs/local_id"
     },
+    "halsmapper_query": {
+      "type": "object",
+      "description": "A Hal's Mapper query (its contract halsmapper.places defines the keys), passed through unread, apart from QuestGenerator's own by_mode and away_from_spawn (6.2), which it resolves first.",
+      "properties": {
+        "by_mode": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "type": "object"
+          },
+          "description": "6.2: { \"<mode>\": { <keys> } }, merged over the query's own keys for an instance started in that mode."
+        },
+        "away_from_spawn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 256,
+          "description": "6.2: whole blocks, at most 256; answers closer than this to world spawn are left out (sent as Hal's Mapper's awayFrom)."
+        }
+      }
+    },
     "op": {
       "enum": [
         "eq",
@@ -210,9 +232,10 @@
       "$comment": "The doc never lists op values (they're commanddeck.conditions'). The examples use eq and ge; stricter reading: only these six."
     },
     "subject": {
-      "$ref": "#/$defs/local_id",
-      "description": "11.1: an npc alias name, or this (in on_each and option actions).",
-      "$comment": "11.1 also allows 'a player' as subject without saying how one is written; read as a player alias name (6.5), which is a local id like the rest. Applied to QuestGenerator's own types only; the shared and namespaced types are open here."
+      "type": "string",
+      "minLength": 1,
+      "description": "11.1: an npc or player alias name, this (in on_each and option actions), or anything else passed unchanged to CommandDeck (its placeholders, a UUID).",
+      "$comment": "Applied to QuestGenerator's own types only; the shared and namespaced types are open here. Whether a local-id subject names an npc or player alias is the loader's check."
     },
     "condition_all": {
       "type": "object",
@@ -415,6 +438,7 @@
         "mod": {
           "type": "string",
           "pattern": "^[A-Za-z0-9:._-]+$",
+          "maxLength": 128,
           "description": "A mod id."
         }
       },
@@ -598,7 +622,7 @@
         },
         "value": {
           "type": "integer",
-          "minimum": -9007199254740992,
+          "minimum": 0,
           "maximum": 9007199254740992
         }
       },
@@ -691,6 +715,36 @@
         "alias"
       ]
     },
+    "condition_near": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "near"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "at": {
+          "$ref": "#/$defs/content_id"
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128,
+          "default": 8
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "at"
+      ],
+      "$comment": "1.1. at: a location alias, or another mod's registered place (its qualified name)."
+    },
     "condition_held": {
       "type": "object",
       "properties": {
@@ -746,6 +800,7 @@
                 "entered",
                 "chosen",
                 "filled",
+                "near",
                 "held"
               ]
             },
@@ -781,7 +836,17 @@
               "type": "string",
               "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
             }
-          ]
+          ],
+          "not": {
+            "enum": [
+              "seen_by"
+            ]
+          },
+          "$comment": "Reserved for a later 1.x (13), refused: seen_by"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
         }
       },
       "allOf": [
@@ -1029,6 +1094,21 @@
           "if": {
             "properties": {
               "type": {
+                "const": "near"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_near"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "const": "held"
               }
             },
@@ -1217,7 +1297,7 @@
         },
         "radius": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992,
           "default": 16
         }
@@ -1300,6 +1380,26 @@
         {
           "if": {
             "required": [
+              "subtitle"
+            ]
+          },
+          "then": {
+            "required": [
+              "style"
+            ],
+            "properties": {
+              "style": {
+                "enum": [
+                  "popup",
+                  "title"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
               "who"
             ]
           },
@@ -1317,7 +1417,8 @@
             }
           }
         }
-      ]
+      ],
+      "$comment": "subtitle goes with style popup or title (a banner); refused with chat, the default."
     },
     "action_announce": {
       "type": "object",
@@ -1406,7 +1507,8 @@
           "additionalProperties": {
             "oneOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               {
                 "$ref": "#/$defs/fact_ref"
@@ -1574,6 +1676,10 @@
         "ends_with_quest": {
           "type": "boolean",
           "default": false
+        },
+        "ends_with_step": {
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false,
@@ -1674,6 +1780,88 @@
           }
         }
       ]
+    },
+    "action_cure_effects": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "cure_effects"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1,
+          "description": "BuffEffects cure tags."
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/content_id"
+          },
+          "minItems": 1,
+          "description": "Effect ids."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do"
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "tags"
+              ]
+            },
+            {
+              "required": [
+                "effects"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "$comment": "tags, effects, or both; each a list of at least one. Cure tags read as local ids (the reader's idList)."
     },
     "action_spawn_items": {
       "type": "object",
@@ -1901,7 +2089,9 @@
           "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
         },
         "macro": {
-          "$ref": "#/$defs/content_id"
+          "type": "string",
+          "minLength": 1,
+          "description": "A CommandDeck macro or preset id, as CommandDeck spells it."
         },
         "as": {
           "enum": [
@@ -1916,7 +2106,7 @@
         "do",
         "macro"
       ],
-      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who. Macro ids are CommandDeck's; read as content ids."
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who. Macro ids are CommandDeck's: any non-empty text here (the reader's reading)."
     },
     "action_marker": {
       "type": "object",
@@ -1953,7 +2143,7 @@
         },
         "radius": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992,
           "default": 32
         },
@@ -2358,13 +2548,13 @@
         },
         "level": {
           "type": "integer",
-          "minimum": -9007199254740992,
+          "minimum": 0,
           "maximum": 9007199254740992,
           "default": 1
         },
         "raise": {
           "type": "integer",
-          "minimum": -9007199254740992,
+          "minimum": 1,
           "maximum": 9007199254740992
         }
       },
@@ -2470,6 +2660,7 @@
             "take_items",
             "apply_effect",
             "remove_effect",
+            "cure_effects",
             "spawn_items",
             "spawn_npcs",
             "despawn",
@@ -2493,10 +2684,12 @@
               "steal",
               "truce",
               "movement",
-              "name"
+              "name",
+              "combine",
+              "count"
             ]
           },
-          "$comment": "Reserved for a later 1.x (13), refused: react, follow, steal, truce, movement, name"
+          "$comment": "Reserved for a later 1.x (13), refused: react, follow, steal, truce, movement, name, combine, count"
         }
       },
       "allOf": [
@@ -2633,6 +2826,21 @@
           },
           "then": {
             "$ref": "#/$defs/action_remove_effect"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "cure_effects"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_cure_effects"
           }
         },
         {
@@ -3211,17 +3419,6 @@
         "id": {
           "$ref": "#/$defs/local_id"
         },
-        "count": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/count"
-            },
-            {
-              "$ref": "#/$defs/fact_ref"
-            }
-          ],
-          "default": 1
-        },
         "count_into": {
           "$ref": "#/$defs/local_id"
         },
@@ -3247,7 +3444,7 @@
         },
         "within": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992
         },
         "route": {
@@ -3344,11 +3541,6 @@
                     "required": [
                       "at"
                     ]
-                  },
-                  {
-                    "required": [
-                      "count"
-                    ]
                   }
                 ]
               }
@@ -3356,7 +3548,7 @@
           ]
         }
       ],
-      "$comment": "area; or at + within; or route + within (+ order). reach's within has no default, so it's required with at and with route. 'count doesn't apply' (7.2) is read as about route: count is refused with route."
+      "$comment": "area; or at + within; or route + within (+ order). reach's within has no default, so it's required with at and with route. count is refused on reach (7.3: 'count is refused on reach, leave, discover, clear and wait')."
     },
     "objective_kill": {
       "type": "object",
@@ -3580,17 +3772,6 @@
         "id": {
           "$ref": "#/$defs/local_id"
         },
-        "count": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/count"
-            },
-            {
-              "$ref": "#/$defs/fact_ref"
-            }
-          ],
-          "default": 1
-        },
         "count_into": {
           "$ref": "#/$defs/local_id"
         },
@@ -3793,7 +3974,7 @@
         },
         "within": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992,
           "default": 8
         },
@@ -3871,7 +4052,8 @@
         "within": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 9007199254740992
+          "maximum": 9007199254740992,
+          "default": 4
         },
         "area": {
           "$ref": "#/$defs/local_id"
@@ -3885,9 +4067,6 @@
       "dependentRequired": {
         "leaderboard": [
           "count_into"
-        ],
-        "at": [
-          "within"
         ],
         "within": [
           "at"
@@ -3903,7 +4082,7 @@
           }
         }
       ],
-      "$comment": "Optional place: at + within (within has no default here: required together), or area; not both."
+      "$comment": "Optional place: at (+ within, default 4: 'within defaults to 4 wherever at is given without it', 7.3), or area; not both."
     },
     "objective_place": {
       "type": "object",
@@ -3945,13 +4124,18 @@
         "block": {
           "$ref": "#/$defs/local_id"
         },
+        "as": {
+          "$ref": "#/$defs/local_id",
+          "description": "A location alias name: set to where the last one went."
+        },
         "at": {
           "$ref": "#/$defs/location_ref"
         },
         "within": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 9007199254740992
+          "maximum": 9007199254740992,
+          "default": 4
         },
         "area": {
           "$ref": "#/$defs/local_id"
@@ -3965,9 +4149,6 @@
       "dependentRequired": {
         "leaderboard": [
           "count_into"
-        ],
-        "at": [
-          "within"
         ],
         "within": [
           "at"
@@ -3983,7 +4164,7 @@
           }
         }
       ],
-      "$comment": "As break, without by. Section 13 still lists place and break as reserved; 7.2 defines them, and this schema follows 7.2."
+      "$comment": "As break, without by, plus as. Section 13 no longer lists place and break; 7.2 defines them."
     },
     "objective_die": {
       "type": "object",
@@ -4050,17 +4231,6 @@
         },
         "id": {
           "$ref": "#/$defs/local_id"
-        },
-        "count": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/count"
-            },
-            {
-              "$ref": "#/$defs/fact_ref"
-            }
-          ],
-          "default": 1
         },
         "count_into": {
           "$ref": "#/$defs/local_id"
@@ -4190,17 +4360,6 @@
         "id": {
           "$ref": "#/$defs/local_id"
         },
-        "count": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/count"
-            },
-            {
-              "$ref": "#/$defs/fact_ref"
-            }
-          ],
-          "default": 1
-        },
         "count_into": {
           "$ref": "#/$defs/local_id"
         },
@@ -4293,17 +4452,6 @@
         "id": {
           "$ref": "#/$defs/local_id"
         },
-        "count": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/count"
-            },
-            {
-              "$ref": "#/$defs/fact_ref"
-            }
-          ],
-          "default": 1
-        },
         "count_into": {
           "$ref": "#/$defs/local_id"
         },
@@ -4336,6 +4484,184 @@
         ]
       }
     },
+    "objective_cast": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "cast"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "target": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc alias, or self (the player)."
+        },
+        "spawns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc thing."
+        },
+        "spell": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/content_id"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/content_id"
+              },
+              "minItems": 1
+            }
+          ],
+          "description": "SpellCrafter's spell id, or a list."
+        },
+        "category": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/game_name_list"
+            }
+          ],
+          "description": "A SpellCrafter category, or a list."
+        },
+        "group": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/content_id"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/content_id"
+              },
+              "minItems": 1
+            }
+          ],
+          "description": "A SpellCrafter group id, or a list."
+        },
+        "vessel": {
+          "enum": [
+            "scroll",
+            "potion",
+            "wand"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992,
+          "default": 8
+        },
+        "result": {
+          "enum": [
+            "cast",
+            "fizzled",
+            "any"
+          ],
+          "default": "cast"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ],
+        "within": [
+          "at"
+        ]
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "spell"
+              ]
+            },
+            {
+              "required": [
+                "category"
+              ]
+            },
+            {
+              "required": [
+                "group"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "target",
+                  "spawns"
+                ]
+              },
+              {
+                "required": [
+                  "target",
+                  "thing"
+                ]
+              },
+              {
+                "required": [
+                  "spawns",
+                  "thing"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "$comment": "1.1 (SpellCrafter). Exactly one of spell, category, group; target is optional (any or none). Needs spells in engines (the loader checks)."
+    },
     "objective": {
       "description": "7.2: an objective, dispatched on type.",
       "$comment": "leaderboard ranks by count_into (7.2), so it's refused without count_into (stricter reading).",
@@ -4365,7 +4691,8 @@
             "enter",
             "leave",
             "shoot",
-            "clear"
+            "clear",
+            "cast"
           ],
           "not": {
             "enum": [
@@ -4383,7 +4710,7 @@
               "offer"
             ]
           },
-          "$comment": "Reserved for a later 1.x (13), refused: deliver_player, use_item_on, escort, race, carry, hold, world_state, travel, catch, heal, affect, offer. place and break, also in 13's list, are defined in 7.2 and allowed."
+          "$comment": "Reserved for a later 1.x (13), refused: deliver_player, use_item_on, escort, race, carry, hold, world_state, travel, catch, heal, affect, offer."
         }
       },
       "allOf": [
@@ -4686,6 +5013,21 @@
           "then": {
             "$ref": "#/$defs/objective_clear"
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "cast"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_cast"
+          }
         }
       ]
     },
@@ -4705,6 +5047,18 @@
               "minItems": 1
             }
           ]
+        },
+        "effect": {
+          "$ref": "#/$defs/content_id",
+          "description": "A boon: a BuffEffects effect id, applied through BuffEffects (needs effects in engines)."
+        },
+        "duration": {
+          "$ref": "#/$defs/duration",
+          "description": "With effect: within the effect's caller_may_set bounds. Default: the effect's own."
+        },
+        "strength": {
+          "type": "number",
+          "description": "With effect. Default: the effect's own."
         },
         "to": {
           "enum": [
@@ -4739,10 +5093,38 @@
       },
       "additionalProperties": false,
       "required": [
-        "kit",
         "reason"
       ],
       "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "kit"
+              ]
+            },
+            {
+              "required": [
+                "effect"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "effect"
+              ]
+            }
+          },
+          "then": {
+            "properties": {
+              "duration": false,
+              "strength": false
+            }
+          }
+        },
         {
           "if": {
             "properties": {
@@ -4790,7 +5172,8 @@
           }
         }
       ],
-      "description": "7.3"
+      "description": "7.3: a kit reward, or a boon (effect).",
+      "$comment": "kit or effect, exactly one. duration and strength only with effect. to: top needs a shared quest (the loader's check)."
     },
     "timer": {
       "type": "object",
@@ -5056,10 +5439,30 @@
               }
             ]
           }
+        },
+        {
+          "if": {
+            "required": [
+              "terminal"
+            ]
+          },
+          "then": {
+            "properties": {
+              "objectives": false,
+              "choices": false,
+              "need": false,
+              "completes_on": false,
+              "fails_if": false,
+              "timer": false,
+              "on_complete": false,
+              "on_fail": false,
+              "repeatable": false
+            }
+          }
         }
       ],
       "description": "Section 7.",
-      "$comment": "objectives and choices exclude each other (7, invalid). pick and choose_for go with choices. need counts objectives, or options under pick: any (7, pick); it's refused otherwise. objectives, choices and rewards, when present, hold at least one entry."
+      "$comment": "objectives and choices exclude each other (7, invalid). pick and choose_for go with choices. need counts objectives, or options under pick: any (7, pick); it's refused otherwise. objectives, choices and rewards, when present, hold at least one entry. A terminal step ends the quest the moment it's reached, so it takes only id, requires, on_start, rewards, journal and replaces (the reader refuses the rest: objectives, choices, need, completes_on, fails_if, timer, on_complete, on_fail, repeatable)."
     },
     "scope": {
       "type": "object",
@@ -5131,7 +5534,8 @@
             "auto",
             "giver",
             "command",
-            "trigger"
+            "trigger",
+            "offer"
           ]
         },
         "on": {
@@ -5183,9 +5587,11 @@
           "enum": [
             "auto",
             "giver",
-            "command"
+            "command",
+            "offer"
           ],
-          "default": "command"
+          "default": "command",
+          "description": "offer: listed in the Quest Log's Offered tab while available, started when the player accepts (3.2)."
         },
         "occasion": {
           "$ref": "#/$defs/content_id"
@@ -5332,7 +5738,8 @@
           "enum": [
             "player",
             "instance",
-            "server"
+            "server",
+            "player_quest"
           ],
           "default": "player"
         },
@@ -5397,7 +5804,7 @@
         }
       ],
       "description": "Section 5. default defaults to false, 0 or \"\" by type.",
-      "$comment": "3.7 makes mode a read-only instance fact on quests with modes. Whether a quest may also declare a fact named mode is not said; not refused here."
+      "$comment": "3.7 makes mode a read-only instance fact on quests with modes; a quest with modes can't declare a fact named mode (checked on the quest file)."
     },
     "modes": {
       "type": "object",
@@ -5479,7 +5886,7 @@
         },
         "within": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992,
           "default": 16
         },
@@ -5588,21 +5995,27 @@
             "minimum": -9007199254740992,
             "maximum": 9007199254740992
           },
-          "minItems": 2,
+          "minItems": 3,
           "maxItems": 3,
           "default": [
             0,
             0,
             0
           ],
-          "$comment": "Written [x, y, z]; read as 2 to 3 whole numbers, as a position (4), so a 2D game fits."
+          "$comment": "[x, y, z], exactly three whole numbers (the reader's reading)."
         },
         "place": {
-          "$ref": "#/$defs/local_id"
+          "$ref": "#/$defs/content_id",
+          "description": "A place name from the binding's places; or a qualified name (<mod id>/<name>), a place another mod registers at run time (registerPlace)."
         },
         "site": {
-          "type": "object",
-          "description": "A query for Hal's Mapper's findSites, passed through unread."
+          "allOf": [
+            {
+              "$ref": "#/$defs/halsmapper_query"
+            }
+          ],
+          "minProperties": 1,
+          "description": "A query for Hal's Mapper's findSites, passed through unread apart from by_mode and away_from_spawn (6.2)."
         },
         "prefab": {
           "type": "array",
@@ -5639,6 +6052,35 @@
             }
           },
           "description": "Passed to Hal's Mapper's findNearest; keys besides kind are its own, unread."
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/local_id"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "reached": {
+                    "enum": [
+                      true,
+                      "instance",
+                      "today",
+                      "ever"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "reached"
+                ]
+              }
+            ]
+          },
+          "minItems": 1,
+          "description": "With prefab or nearest: skip results within 16 blocks of these location aliases, or ({ \"reached\": ... }) of places this player has reached: true or instance (this instance), today (this quest's instances begun this in-game day), ever."
         },
         "optional": {
           "type": "boolean",
@@ -5781,10 +6223,67 @@
               "near": false
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "anchor": {
+                "enum": [
+                  "prefab",
+                  "nearest"
+                ]
+              }
+            },
+            "required": [
+              "anchor"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "exclude": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "optional"
+            ]
+          },
+          "then": {
+            "required": [
+              "anchor"
+            ],
+            "anyOf": [
+              {
+                "properties": {
+                  "anchor": {
+                    "enum": [
+                      "site",
+                      "prefab",
+                      "nearest"
+                    ]
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "anchor": {
+                    "const": "place"
+                  },
+                  "place": {
+                    "type": "string",
+                    "pattern": "/"
+                  }
+                }
+              }
+            ]
+          }
         }
       ],
       "description": "6.2",
-      "$comment": "of, place, site, prefab and nearest have no default: required with their anchor, refused otherwise. near only with site, prefab or nearest. Place names read as local ids. site and nearest's other keys are Hal's Mapper's, so open."
+      "$comment": "of, place, site, prefab and nearest have no default: required with their anchor, refused otherwise. near only with site, prefab or nearest; exclude only with prefab or nearest. optional only with an anchor Hal's Mapper finds (site, prefab, nearest) or another mod's (qualified) place. site and nearest's other keys are Hal's Mapper's, so open. A shared quest's search needs near, and anchor player is refused on a shared quest (the loader's checks)."
     },
     "alias_area": {
       "type": "object",
@@ -5804,14 +6303,14 @@
         },
         "radius": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992
         },
         "size": {
           "type": "array",
           "items": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 1,
             "maximum": 9007199254740992
           },
           "minItems": 2,
@@ -5819,7 +6318,7 @@
         },
         "height": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992
         }
       },
@@ -5908,8 +6407,12 @@
           "$ref": "#/$defs/location_ref"
         },
         "query": {
-          "type": "object",
-          "description": "Hal's Mapper's keys, passed through unread."
+          "allOf": [
+            {
+              "$ref": "#/$defs/halsmapper_query"
+            }
+          ],
+          "description": "Hal's Mapper's keys, passed through unread, plus QuestGenerator's own by_mode and away_from_spawn (6.2)."
         },
         "places": {
           "type": "array",
@@ -6172,13 +6675,13 @@
                   "weight": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 9007199254740992
+                    "maximum": 9007199254740992,
+                    "default": 1
                   }
                 },
                 "additionalProperties": false,
                 "required": [
-                  "item",
-                  "weight"
+                  "item"
                 ]
               },
               "minItems": 1
@@ -6343,7 +6846,7 @@
           ]
         }
       ],
-      "$comment": "pick weights have no stated default: required. A match list holds one kind of id (item, block or npc) plus tags; spawn only on an npc description. A match of tags alone fits items, block or npc: the thing's declared kind decides (cross-file)."
+      "$comment": "pick weights have no stated default in the doc; the reader defaults them to 1. A match list holds one kind of id (item, block or npc) plus tags; spawn only on an npc description. A match of tags alone fits items, block or npc: the thing's declared kind decides (cross-file)."
     },
     "binding_body": {
       "type": "object",
@@ -6373,6 +6876,94 @@
       ],
       "description": "An inline binding (3, bindings.<game>): a binding file's things and places."
     },
+    "showcase": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "first",
+            "whats_new",
+            "integration"
+          ],
+          "description": "first: the mod's tour of itself; whats_new: \"What's new in <version>\"; integration: what it does together with the mods in with."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9][0-9A-Za-z.+-]*$",
+          "maxLength": 64,
+          "description": "The mod's version whose features it shows."
+        },
+        "with": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9:._-]+$",
+            "maxLength": 128
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "The partner mods' ids, never the quest's own. While one isn't installed, the quest can't start."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": -9007199254740992,
+          "maximum": 9007199254740992,
+          "default": 0,
+          "description": "Order among the mod's showcase quests of the same kind, lowest first."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "whats_new"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "version"
+            ]
+          },
+          "else": {
+            "properties": {
+              "version": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "integration"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "with"
+            ]
+          },
+          "else": {
+            "properties": {
+              "with": false
+            }
+          }
+        }
+      ],
+      "description": "3.8: marks the mod's showcase quest."
+    },
     "quest_file": {
       "type": "object",
       "properties": {
@@ -6381,8 +6972,8 @@
         },
         "format_version": {
           "type": "string",
-          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
-          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+          "pattern": "^[01]\\.(0|[1-9][0-9]{0,5})$",
+          "$comment": "\"1.1\" for files that use cast or spells, \"1.0\" for the rest; \"0.1\" (the draft) is read as 1.0. As the reader: major.minor with major 0 or 1. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
         },
         "kind": {
           "const": "quest"
@@ -6452,7 +7043,8 @@
           "items": {
             "enum": [
               "rewards",
-              "effects"
+              "effects",
+              "spells"
             ]
           },
           "minItems": 1,
@@ -6517,6 +7109,13 @@
         },
         "time_limit": {
           "$ref": "#/$defs/duration"
+        },
+        "showcase": {
+          "$ref": "#/$defs/showcase"
+        },
+        "retired": {
+          "type": "boolean",
+          "default": false
         },
         "bindings": {
           "type": "object",
@@ -6609,10 +7208,61 @@
               "band"
             ]
           }
+        },
+        {
+          "if": {
+            "required": [
+              "showcase"
+            ]
+          },
+          "then": {
+            "properties": {
+              "availability": {
+                "properties": {
+                  "start": {
+                    "enum": [
+                      "offer",
+                      "command"
+                    ]
+                  },
+                  "entries": {
+                    "items": {
+                      "properties": {
+                        "start": {
+                          "enum": [
+                            "offer",
+                            "command"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "modes"
+            ]
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "propertyNames": {
+                  "not": {
+                    "const": "mode"
+                  }
+                }
+              }
+            }
+          }
         }
       ],
       "description": "Section 3: kind quest.",
-      "$comment": "zone and band are required unless the quest is silent with no rewards (3, 3.6); 'rewards' read as rewards lists on steps or options (7.3, 7.4), not give actions. A silent quest needs no terminal step (3.6, 7)."
+      "$comment": "zone and band are required unless the quest is silent with no rewards (3, 3.6); a quest with modes can't declare a fact named mode (3.7); 'rewards' read as rewards lists on steps or options (7.3, 7.4), not give actions. A silent quest needs no terminal step (3.6, 7)."
     },
     "binding_file": {
       "type": "object",
@@ -6622,8 +7272,8 @@
         },
         "format_version": {
           "type": "string",
-          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
-          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+          "pattern": "^[01]\\.(0|[1-9][0-9]{0,5})$",
+          "$comment": "\"1.1\" for files that use cast or spells, \"1.0\" for the rest; \"0.1\" (the draft) is read as 1.0. As the reader: major.minor with major 0 or 1. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
         },
         "kind": {
           "const": "binding"
@@ -6672,8 +7322,8 @@
         },
         "format_version": {
           "type": "string",
-          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
-          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+          "pattern": "^[01]\\.(0|[1-9][0-9]{0,5})$",
+          "$comment": "\"1.1\" for files that use cast or spells, \"1.0\" for the rest; \"0.1\" (the draft) is read as 1.0. As the reader: major.minor with major 0 or 1. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
         },
         "kind": {
           "const": "giver"
@@ -6694,10 +7344,11 @@
         "offers": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/content_id"
+            "$ref": "#/$defs/local_id"
           },
           "minItems": 1,
-          "uniqueItems": true
+          "uniqueItems": true,
+          "description": "Quests of this mod with availability.start giver."
         },
         "trigger": {
           "enum": [
@@ -6708,7 +7359,7 @@
         },
         "radius": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 9007199254740992,
           "default": 6
         },
@@ -6720,7 +7371,8 @@
           "default": "menu"
         },
         "dialogue": {
-          "$ref": "#/$defs/content_id"
+          "$ref": "#/$defs/local_id",
+          "description": "A dialogue of this mod."
         },
         "cooldown": {
           "$ref": "#/$defs/duration"
@@ -6838,7 +7490,7 @@
         }
       ],
       "description": "Section 9: kind giver.",
-      "$comment": "Section 9's table leaves format, format_version, kind unmarked; 1.1 says every file carries them, so they're required. dialogue is required with pick: menu (the default) and with no offers. offers, when present, is non-empty."
+      "$comment": "Section 9's table leaves format, format_version, kind unmarked; 1.1 says every file carries them, so they're required. dialogue is required with pick: menu (the default) and with no offers. offers, when present, is non-empty. offers and dialogue are this mod's own (local ids), as the reader reads them."
     },
     "choice": {
       "type": "object",
@@ -6865,7 +7517,15 @@
           "$ref": "#/$defs/local_id"
         },
         "offer": {
-          "$ref": "#/$defs/content_id"
+          "$ref": "#/$defs/local_id",
+          "description": "A quest of this mod, one of the giver's offers."
+        },
+        "list": {
+          "enum": [
+            "server",
+            "offered"
+          ],
+          "description": "Opens a list of quests to start: server, the server's own constructor-made quests; offered, every quest with start: offer available to the player."
         }
       },
       "additionalProperties": false,
@@ -6874,29 +7534,16 @@
       ],
       "allOf": [
         {
-          "if": {
+          "not": {
             "required": [
-              "hint"
-            ]
-          },
-          "then": {
-            "anyOf": [
-              {
-                "required": [
-                  "requires"
-                ]
-              },
-              {
-                "required": [
-                  "cooldown"
-                ]
-              }
+              "offer",
+              "list"
             ]
           }
         }
       ],
       "description": "Section 10: a choice.",
-      "$comment": "hint is shown 'when requires is false or it's on cooldown'; stricter reading: refused with neither requires nor cooldown. show_disabled is gone (replaced by hint): refused as unknown."
+      "$comment": "hint is shown 'when requires is false or it's on cooldown'; the reader doesn't refuse it with neither requires nor cooldown (an offer's choice is greyed with it while the quest isn't available). A choice offers one quest or opens a list, not both. show_disabled is gone (replaced by hint): refused as unknown."
     },
     "node": {
       "type": "object",
@@ -6926,8 +7573,8 @@
         },
         "format_version": {
           "type": "string",
-          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
-          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+          "pattern": "^[01]\\.(0|[1-9][0-9]{0,5})$",
+          "$comment": "\"1.1\" for files that use cast or spells, \"1.0\" for the rest; \"0.1\" (the draft) is read as 1.0. As the reader: major.minor with major 0 or 1. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
         },
         "kind": {
           "const": "dialogue"

@@ -1,0 +1,9 @@
+{
+  "Group": "YourName",
+  "Name": "MyFirstQuest",
+  "Version": "1.0.0",
+  "Description": "One small quest for QuestGenerator.",
+  "Authors": [ { "Name": "YourName" } ],
+  "ServerVersion": "*",
+  "OptionalDependencies": { "Hledjolf:QuestGenerator": ">=1.0.0" }
+}

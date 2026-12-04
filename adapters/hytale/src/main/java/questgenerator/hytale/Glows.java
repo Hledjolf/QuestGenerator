@@ -15,10 +15,13 @@ import java.util.List;
 final class Glows {
     private Glows() {}
 
-    /** The game's own soft glow at a block's top, used when a quest names no effect. */
+    /** The game's own soft glow at a block's top: the constructor's area edge. */
     static final String DEFAULT = "Block_Top_Glow";
-    /** How far a highlight is seen from (quest-format.md 8). */
-    static final double SEEN_WITHIN = 48;
+    /**
+     * A {@code highlight}'s look when the quest names no effect: Hal's Mapper's white beam, the game's
+     * {@code Lore_Note_Glow}, drawn at the centre of the block ({@link #beam}).
+     */
+    static final String BEAM = "Lore_Note_Glow";
     /** Puffs around an area's edge. */
     static final int RING_POINTS = 24;
 
@@ -35,9 +38,14 @@ final class Glows {
         }
     }
 
-    /** A ring of puffs at an area's edge, for this player. */
+    /** One white beam in the block at {@code (x, y, z)}, drawn at its centre, seen by this player alone. */
+    static boolean beam(String player, int x, int y, int z) {
+        return at(player, x + 0.5, y + 0.5, z + 0.5, BEAM);
+    }
+
+    /** A ring of white beams at an area's edge, for this player (the purple squares of 1.0.0 are gone). */
     static void ring(String player, double cx, double cy, double cz, double radius) {
-        for (double[] p : ringPoints(cx, cy, cz, radius, RING_POINTS)) at(player, p[0], p[1], p[2], DEFAULT);
+        for (double[] p : ringPoints(cx, cy, cz, radius, RING_POINTS)) at(player, p[0], p[1], p[2], BEAM);
     }
 
     /** Points spaced evenly around a horizontal circle, a block above the centre's height. */

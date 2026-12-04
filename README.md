@@ -18,10 +18,10 @@ Put the Quest Generator jar and its required mods in the server's `mods` folder 
 
 ## Use
 
-- `/quest` opens your Quest Log: active, completed, noticed and offered quests, the server's own quests, and ten sample quests. Track up to three on screen.
+- `/quest` opens your Quest Log: active, completed, noticed and offered quests, the server's own quests, and, when the server turns them on, mods' showcase quests (QuestGenerator's samples among them). Track up to three on screen.
 - `/quest help` lists the commands. Operators (permission `hledjolf.questgenerator.operator`) can start, stop and reset quests for players, place quest givers, and reload the quest files. Operator actions go in `quests.log`, in the mod's data folder.
-- `/quest construct` opens the quest constructor (permission `hledjolf.questgenerator.constructor`): Hunt, Treasure, Errand and Epic templates, Try it, and Save to the server's own quests.
-- Settings (Sample quests, Hints, Map markers) are in Mod Settings Manager's window.
+- `/quest construct` opens the quest constructor (permission `hledjolf.questgenerator.constructor`): Scavenge, Errand and Epic templates (and any other mod's, such as Hal's Mapper's Treasure Map), Try it, and Save to the server's own quests.
+- Settings (Showcase quests, Hints, Map markers) are in Mod Settings Manager's window.
 
 ## For mod authors
 
@@ -48,7 +48,7 @@ The plugin jar is written to `build/mods/`. `core/` is game-agnostic Java 17; `a
 - **Entities and inventories:** `server.core.modules.entity` (item entities, `DespawnComponent`, `PreventPickup`, `PreventItemMerging`, `TransformComponent`); `server.core.inventory` (`InventoryComponent`, `ItemContainer`, `ItemStack` metadata).
 - **NPCs, worlds and text:** `server.npc` (`NPCPlugin.spawnNPC`, `NPCEntity`); `server.core.universe` (worlds, players, spawn provider, heightmaps, `WorldTimeResource`); `server.core.modules.i18n`; `server.core.command`.
 
-**Other mods:** CommandDeck 1.3 (`hledjolf.conditions.api`); Generous Operator 1.1 (`generousoperator.api`); BuffEffects 1.0.1 (`buffeffects.api`, optional); Hal's Mapper's `halsmapper.places` 1.0 (optional).
+**Other mods:** CommandDeck 1.4 (`hledjolf.conditions.api`, `hledjolf.events.api`; it runs with 1.3 too, without the events); Generous Operator 1.1 (`generousoperator.api`); BuffEffects 1.0.1 (`buffeffects.api`, optional); Hal's Mapper's `halsmapper.places` 1.0 (optional).
 
 ## License
 

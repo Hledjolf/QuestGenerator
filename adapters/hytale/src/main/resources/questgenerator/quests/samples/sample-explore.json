@@ -1,11 +1,15 @@
 {
   "format": "questgenerator.quests",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "kind": "quest",
   "id": "sample-explore",
   "type": "side",
   "title": "questgenerator.sample.6.title",
   "summary": "questgenerator.sample.6.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 5
+  },
   "zone": 1,
   "band": "errand",
   "scope": {
@@ -84,7 +88,8 @@
             "Oceans",
             "ForgottenTemple"
           ],
-          "show": "questgenerator.sample.6.discover.show"
+          "show": "questgenerator.sample.6.discover.show",
+          "hint": "questgenerator.sample.6.discover.hint"
         }
       ]
     },

@@ -1,0 +1,222 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.1",
+  "kind": "quest",
+  "id": "sample-guard-duty",
+  "type": "side",
+  "title": "questgenerator.sample.13.title",
+  "summary": "questgenerator.sample.13.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 13
+  },
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards",
+    "effects"
+  ],
+  "things": {
+    "boar": {
+      "kind": "npc"
+    },
+    "friendly": {
+      "kind": "npc"
+    },
+    "piglet": {
+      "kind": "npc"
+    }
+  },
+  "aliases": {
+    "ring": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        6,
+        0,
+        0
+      ]
+    },
+    "sparring": {
+      "kind": "npc",
+      "thing": "boar",
+      "fill": "spawn",
+      "at": "ring",
+      "within": 1,
+      "refill": "fail-quest"
+    }
+  },
+  "steps": [
+    {
+      "id": "spar",
+      "journal": "questgenerator.sample.13.spar",
+      "choices": [
+        {
+          "id": "sparred",
+          "on": {
+            "type": "damage",
+            "target": "sparring",
+            "amount": 4,
+            "count": 1
+          },
+          "show": "questgenerator.sample.13.spar.show",
+          "hint": "questgenerator.sample.13.spar.hint"
+        },
+        {
+          "id": "fell",
+          "on": {
+            "type": "kill",
+            "alias": "sparring"
+          },
+          "hidden": true
+        }
+      ],
+      "on_start": [
+        {
+          "do": "apply_effect",
+          "effect": "Hledjolf:QuestGenerator/stoneskin",
+          "ends_with_step": true
+        }
+      ],
+      "timer": {
+        "duration": "5m",
+        "on_expire": "fail"
+      }
+    },
+    {
+      "id": "truce",
+      "journal": "questgenerator.sample.13.truce",
+      "requires": {
+        "type": "chosen",
+        "option": "spar/sparred",
+        "is": "chosen"
+      },
+      "choices": [
+        {
+          "id": "made",
+          "on": {
+            "type": "use",
+            "target": "sparring"
+          },
+          "show": "questgenerator.sample.13.truce.show",
+          "hint": "questgenerator.sample.13.truce.hint"
+        },
+        {
+          "id": "fell",
+          "on": {
+            "type": "kill",
+            "alias": "sparring"
+          },
+          "hidden": true
+        }
+      ],
+      "on_start": [
+        {
+          "do": "swap_role",
+          "alias": "sparring",
+          "to": "friendly"
+        },
+        {
+          "do": "spawn_npcs",
+          "id": "family",
+          "thing": "piglet",
+          "count": 2,
+          "at": "ring",
+          "within": 3
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "chosen",
+        "option": "truce/made",
+        "is": "chosen"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.13.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.13.reward"
+        }
+      ]
+    },
+    {
+      "id": "too_hard",
+      "terminal": "failed",
+      "requires": {
+        "type": "any",
+        "of": [
+          {
+            "type": "chosen",
+            "option": "spar/fell",
+            "is": "chosen"
+          },
+          {
+            "type": "chosen",
+            "option": "truce/fell",
+            "is": "chosen"
+          }
+        ]
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.13.too_hard"
+        }
+      ]
+    },
+    {
+      "id": "too_slow",
+      "terminal": "failed",
+      "requires": {
+        "type": "step",
+        "step": "spar",
+        "is": "failed"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.13.too_slow"
+        }
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "do": "despawn",
+      "spawns": [
+        "family"
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "boar": {
+          "npc": "Boar"
+        },
+        "friendly": {
+          "npc": "QuestGenerator_Friendly_Boar"
+        },
+        "piglet": {
+          "npc": "Boar_Piglet"
+        }
+      }
+    }
+  }
+}

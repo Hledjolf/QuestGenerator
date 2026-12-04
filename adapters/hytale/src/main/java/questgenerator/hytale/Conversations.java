@@ -1,5 +1,6 @@
 package questgenerator.hytale;
 
+import questgenerator.run.Pos;
 import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import java.util.Map;
@@ -72,10 +73,10 @@ final class Conversations {
             return;
         }
         // No conversation: a keyword said near a giver opens one there.
-        HytaleHost.Pos me = HytaleHost.entityPos(player);
+        Pos me = HytaleHost.posOf(player);
         if (me == null) return;
         for (Map.Entry<String, String> g : givers.entrySet()) {
-            HytaleHost.Pos at = HytaleHost.entityPos(g.getKey());
+            Pos at = HytaleHost.posOf(g.getKey());
             if (at == null || !at.world().equals(me.world()) || at.distance(new double[] { me.x(), me.y(), me.z() }) > HEAR) continue;
             Talks.View opened = t.use(player, g.getKey(), g.getValue());
             if (opened == null) continue;
@@ -101,12 +102,12 @@ final class Conversations {
         for (Map.Entry<String, String> g : givers.entrySet()) {
             questgenerator.model.Giver giver = e.talks().giverFor(g.getValue());
             if (giver == null || !"approach".equals(giver.trigger())) continue;
-            HytaleHost.Pos at = HytaleHost.entityPos(g.getKey());
+            Pos at = HytaleHost.posOf(g.getKey());
             if (at == null) continue;
             for (PlayerRef p : u.getPlayers()) {
                 String player = p.getUuid().toString();
                 String key = player + "|" + g.getKey();
-                HytaleHost.Pos me = HytaleHost.entityPos(player);
+                Pos me = HytaleHost.posOf(player);
                 boolean in = me != null && me.world().equals(at.world()) && at.distance(new double[] { me.x(), me.y(), me.z() }) <= giver.radius();
                 if (!in) {
                     near.remove(key);
@@ -128,8 +129,8 @@ final class Conversations {
                 talking.remove(player);
                 continue;
             }
-            HytaleHost.Pos me = HytaleHost.entityPos(player);
-            HytaleHost.Pos npc = HytaleHost.entityPos(c.getValue());
+            Pos me = HytaleHost.posOf(player);
+            Pos npc = HytaleHost.posOf(c.getValue());
             if (me == null || npc == null || !me.world().equals(npc.world()) || npc.distance(new double[] { me.x(), me.y(), me.z() }) > RANGE) {
                 e.talks().close(player);
                 talking.remove(player);
@@ -173,7 +174,7 @@ final class Conversations {
         // A conversation that ends with no answers left needs no window of its own: chat has the last line.
         if (v.ended() || v.options().isEmpty()) return false;
         String id = v.player();
-        TalkWindow w = new TalkWindow(k -> words(k, p, about.get(id), id), npcName(v.role()), v);
+        TalkWindow w = new TalkWindow(k -> words(k, p, about.get(id), id), npcName(v.role(), v.npc()), v);
         TalkPage opened = TalkPage.open(p, w, plugin, n -> plugin.onWorld(() -> picked(player, n)));
         if (opened == null) return false;
         pages.put(player, opened);
@@ -195,7 +196,7 @@ final class Conversations {
     }
 
     private void chat(PlayerRef p, Talks.View v, boolean windowed) {
-        String speaker = npcName(v.role());
+        String speaker = npcName(v.role(), v.npc());
         if (v.note() != null) p.sendMessage(Message.raw("[" + speaker + "] ").insert(text(v.note(), p, v)).color(GREY));
         if (v.line() != null) p.sendMessage(Message.raw("[" + speaker + "] ").insert(text(v.line(), p, v)));
         if (v.line() == null && v.note() == null) return;
@@ -240,7 +241,7 @@ final class Conversations {
     static String words(String keyOrWords, PlayerRef p, Instance in, String player) {
         String t = words(keyOrWords, p);
         if (t.indexOf('{') < 0) return t;
-        return Text.fill(t, Text.of(in, player, HytaleHost.name(player), HytaleHost::onlineName));
+        return Text.fill(t, Text.of(in, player, HytaleHost.nameOf(player), HytaleHost::onlineNameOf));
     }
 
     static String words(String keyOrWords, PlayerRef p) {
@@ -250,13 +251,34 @@ final class Conversations {
         return t != null ? t : keyOrWords;
     }
 
-    static String npcName(String role) {
+    /**
+     * The name a giver speaks under in the Talk window and chat: the same as its nameplate (quest-format.md 9,
+     * {@code name}). The giver's {@code name}, else the role's {@code NameTranslationKey} (from the content mod's own
+     * language file), else QuestGenerator's and the server's keys for the role, else the role id.
+     */
+    String npcName(String role, String npc) {
         if (role == null) return "?";
+        String t = named(giverName(role));
+        if (t == null) t = named(HytaleHost.roleNameKey(role, npc));
+        if (t != null) return t;
         for (String key : new String[] { "questgenerator.npcRoles." + role + ".name", "server.npcRoles." + role + ".name" }) {
-            String t = QuestFiles.translate(null, key);
+            t = named(key);
             if (t != null) return t;
         }
         return role.replace('_', ' ');
+    }
+
+    private static String named(String key) {
+        if (key == null || key.isBlank()) return null;
+        String t = QuestFiles.translate(null, key);
+        return t == null || t.isBlank() ? null : t;
+    }
+
+    /** The {@code name} key of the giver whose NPC is this role, or null. */
+    private String giverName(String role) {
+        Engine e = plugin.engine();
+        questgenerator.model.Giver g = e == null ? null : e.talks().giverFor(role);
+        return g == null ? null : g.name();
     }
 
     private static String timeLeft(long s) {

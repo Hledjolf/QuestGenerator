@@ -30,7 +30,7 @@ public final class QuestLogWindow {
     /** Every document the window uses (the plugin checks they're in the jar). */
     public static final List<String> DOCUMENTS = List.of(DOC, LIST_ROW, LIST_HEADING, NOTE_ROW, STEP_HEAD, LINE_ROW, DONE_ROW, DIM_ROW, START_ROW);
 
-    public enum Tab { ACTIVE, OFFERED, COMPLETED, NOTICED, QUESTS, SAMPLES }
+    public enum Tab { ACTIVE, OFFERED, COMPLETED, NOTICED, QUESTS, SHOWCASE }
 
     /**
      * A quest the player can start or accept from the log.
@@ -38,10 +38,20 @@ public final class QuestLogWindow {
      * @param why    why it can't start now, in words; null when it can
      * @param modes  its startable modes, or empty
      * @param greyed modes shown but not startable, with their note key (3.7, "For future release")
+     * @param group  the heading it's listed under (the Showcase tab: its mod's name), or null for none
+     * @param with   the other mods it's about ({@code with KnowItAll}), shown after its title; or null
      */
-    public record Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed) {
+    public record Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group, String with) {
+        public Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group) {
+            this(quest, title, summary, why, modes, greyed, group, null);
+        }
+
         public Offer(String quest, String title, String summary, String why, List<String> modes) {
-            this(quest, title, summary, why, modes, Map.of());
+            this(quest, title, summary, why, modes, Map.of(), null);
+        }
+
+        public Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed) {
+            this(quest, title, summary, why, modes, greyed, null);
         }
 
         public Offer {
@@ -89,7 +99,7 @@ public final class QuestLogWindow {
      * @param hints whether hints are shown (QuestHints)
      */
     public record Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
-            List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> samples) {
+            List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase) {
         public Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
                 List<Offer> offers, List<Offer> offered, Tracking tracking) {
             this(active, completed, noticed, words, hints, offers, offered, tracking, List.of());
@@ -119,9 +129,9 @@ public final class QuestLogWindow {
     private boolean hideEmpty;
 
     /**
-     * A pack's own log (its command root, operators.md): the tabs with nothing of the pack's in them (Samples, Server
-     * quests, Offered, Noticed) are hidden, not shown empty (build K, s3.5: "Samples are blank when I use /tutorial").
-     * Active and Completed always show.
+     * A pack's own log (its command root, operators.md): the tabs with nothing of the pack's in them (Showcase, Server
+     * quests, Offered, Noticed) are hidden, not shown empty. Active and Completed always show. The Showcase tab is hidden
+     * in every log while no mod's showcase quests are on.
      */
     public synchronized QuestLogWindow hideEmptyTabs() {
         hideEmpty = true;
@@ -131,11 +141,12 @@ public final class QuestLogWindow {
     /** Which tabs to hide now, from what they'd show. */
     private void hideEmpty(Data d) {
         hidden.clear();
-        if (!hideEmpty) return;
-        if (d.offers().isEmpty()) hidden.add(Tab.QUESTS);
-        if (d.offered().isEmpty()) hidden.add(Tab.OFFERED);
-        if (d.samples().isEmpty()) hidden.add(Tab.SAMPLES);
-        if (d.noticed().isEmpty()) hidden.add(Tab.NOTICED);
+        if (d.showcase().isEmpty()) hidden.add(Tab.SHOWCASE);
+        if (hideEmpty) {
+            if (d.offers().isEmpty()) hidden.add(Tab.QUESTS);
+            if (d.offered().isEmpty()) hidden.add(Tab.OFFERED);
+            if (d.noticed().isEmpty()) hidden.add(Tab.NOTICED);
+        }
         if (hidden.contains(tab)) tab = Tab.ACTIVE;
     }
 
@@ -228,7 +239,7 @@ public final class QuestLogWindow {
             for (QuestLog.StepView s : e.steps()) b.append(s.id()).append(s.journal() == null ? "~" : "").append(',');
             b.append(']');
         }
-        return b.append('|').append(d.completed().size()).toString();
+        return b.append('|').append(d.completed().size()).append('|').append(d.showcase().size()).toString();
     }
 
     /**
@@ -248,7 +259,7 @@ public final class QuestLogWindow {
         hideEmpty(d);
         for (Tab t : Tab.values()) {
             ops.set("#Tab" + cap(t) + ".Disabled", t == tab);
-            if (hideEmpty) ops.visible("#Tab" + cap(t), !hidden.contains(t));
+            if (hideEmpty || t == Tab.SHOWCASE) ops.visible("#Tab" + cap(t), !hidden.contains(t));
         }
         ops.clear("#List");
         ops.clear("#Rows");
@@ -256,7 +267,7 @@ public final class QuestLogWindow {
             drawNoticed(ops, d);
             return;
         }
-        if (tab == Tab.QUESTS || tab == Tab.OFFERED || tab == Tab.SAMPLES) {
+        if (tab == Tab.QUESTS || tab == Tab.OFFERED || tab == Tab.SHOWCASE) {
             drawOffers(ops, d, tab);
             return;
         }
@@ -358,7 +369,7 @@ public final class QuestLogWindow {
 
     private void drawOffers(UiOps ops, Data d, Tab which) {
         boolean accepting = which == Tab.OFFERED;
-        List<Offer> offers = accepting ? d.offered() : which == Tab.SAMPLES ? d.samples() : d.offers();
+        List<Offer> offers = accepting ? d.offered() : which == Tab.SHOWCASE ? d.showcase() : d.offers();
         Offer pick = null;
         for (Offer o : offers) {
             if (o.quest().equals(chosen)) pick = o;
@@ -366,19 +377,25 @@ public final class QuestLogWindow {
         if (pick == null && !offers.isEmpty()) pick = offers.get(0);
         chosen = pick == null ? null : pick.quest();
         int i = 0;
+        String group = null;
         for (Offer o : offers) {
+            if (o.group() != null && !o.group().equals(group)) {
+                group = o.group();
+                ops.append("#List", LIST_HEADING);
+                ops.text("#List[" + i++ + "]", group);
+            }
             String sel = "#List[" + i++ + "]";
             ops.append("#List", LIST_ROW);
-            ops.text(sel + " #Label", d.words().apply(o.title()));
-            ops.set(sel + " #Button.Disabled", o == pick);
+            ops.text(sel + " #Label", d.words().apply(o.title()) + (o.with() == null ? "" : " (" + o.with() + ")"));
+            ops.set(sel + " #Button.Disabled", o.quest().equals(pick.quest())); // an integration quest is under each of its mods
             ops.bind(sel + " #Button", "Activating", Map.of("Action", "pick", "Quest", o.quest()));
         }
-        String none = accepting ? "Nothing offered right now" : which == Tab.SAMPLES ? "No samples" : "No quests to start";
-        ops.text("#Count", offers.isEmpty() ? none : offers.size() + (offers.size() == 1 ? " quest" : " quests"));
+        String none = accepting ? "Nothing offered right now" : "No quests to start";
+        long quests = offers.stream().map(Offer::quest).distinct().count();
+        ops.text("#Count", offers.isEmpty() ? none : quests + (quests == 1 ? " quest" : " quests"));
         if (pick == null) {
             ops.text("#Heading", none);
             ops.text("#Meta", accepting ? "Quests offered to everyone, such as a holiday's, are listed here while they're on."
-                    : which == Tab.SAMPLES ? "Short, plain quests that show what quests can do. The server has switched them off."
                     : "This server's own quests are listed here, made with the quest constructor (/quest construct).");
             notice = null;
             return;

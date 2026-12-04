@@ -80,6 +80,14 @@ public interface Host {
         return null;
     }
 
+    /**
+     * The {@code near} condition (11.2): whether an entity is within {@code within} blocks of a location alias or of a
+     * place another mod registered, in the same world. FALSE while the alias is unfilled or the place unregistered.
+     */
+    default Tri nearPlace(Instance in, String at, String entity, long within) {
+        return Tri.UNKNOWN;
+    }
+
     /** Whether a position is within {@code within} blocks of an alias (a location, an NPC, or a route node). */
     default Tri near(Instance in, String alias, double[] pos, long within) {
         return Tri.UNKNOWN;
@@ -179,6 +187,26 @@ public interface Host {
      * alone ({@code apply_effect} with {@code ends_with_step}) comes off.
      */
     default void stepEnded(Instance in, String step) {}
+
+    /**
+     * News for other mods: a step or a quest ended for a player, after the state changed. Quests that are silent
+     * give none; a test's say {@code test}. The host puts it on the server's event bus, if there is one.
+     */
+    default void news(News n) {}
+
+    /**
+     * One piece of news, for one credited player.
+     *
+     * @param type    {@link #STEP_COMPLETED}, {@link #STEP_FAILED}, {@link #QUEST_COMPLETED} or {@link #QUEST_FAILED}
+     * @param player  the player it's about
+     * @param payload the event's fields, as JSON values ({@code player} among them)
+     */
+    record News(String type, String player, java.util.Map<String, Object> payload) {
+        public static final String STEP_COMPLETED = "questgenerator.step_completed";
+        public static final String STEP_FAILED = "questgenerator.step_failed";
+        public static final String QUEST_COMPLETED = "questgenerator.quest_completed";
+        public static final String QUEST_FAILED = "questgenerator.quest_failed";
+    }
 
     /**
      * One action to carry out.

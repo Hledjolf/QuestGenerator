@@ -1,0 +1,84 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.1",
+  "kind": "quest",
+  "id": "whats-new-1-0-1",
+  "type": "side",
+  "title": "questgenerator.whats_new_1_0_1.title",
+  "summary": "questgenerator.whats_new_1_0_1.summary",
+  "showcase": {
+    "kind": "whats_new",
+    "version": "1.0.1"
+  },
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "offer",
+    "repeat": "once"
+  },
+  "aliases": {
+    "light": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        12,
+        0,
+        0
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "follow_light",
+      "journal": "questgenerator.whats_new_1_0_1.follow_light",
+      "objectives": [
+        {
+          "type": "reach",
+          "at": "light",
+          "within": 3,
+          "show": "questgenerator.whats_new_1_0_1.follow_light.show",
+          "hint": "questgenerator.whats_new_1_0_1.follow_light.hint"
+        }
+      ],
+      "on_start": [
+        {
+          "do": "highlight",
+          "alias": "light"
+        }
+      ]
+    },
+    {
+      "id": "open_showcase",
+      "journal": "questgenerator.whats_new_1_0_1.open_showcase",
+      "requires": {
+        "type": "step",
+        "step": "follow_light",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "wait",
+          "until": {
+            "type": "quest",
+            "quest": "sample-hunt",
+            "is": "active"
+          },
+          "show": "questgenerator.whats_new_1_0_1.open_showcase.show",
+          "hint": "questgenerator.whats_new_1_0_1.open_showcase.hint"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "open_showcase",
+        "is": "complete"
+      }
+    }
+  ]
+}

@@ -24,9 +24,10 @@ import questgenerator.load.ModContent;
 
 /**
  * Finds the quest sidecars: every {@code questgenerator/**.json} inside each loaded mod's
- * jar (or unpacked folder), loaded as that mod's content. A server owner's file at
- * {@code <data>/overrides/<Group>_<Name>/<path>} replaces the mod's file with the same path, or adds one. A mod
- * whose files don't read is logged and left out; it never stops the others.
+ * jar (or unpacked folder), loaded as that mod's content. A server owner's files in
+ * {@code <data>/overrides/<Group>_<Name>/} replace or disable that mod's quests, givers, dialogues, bindings and
+ * templates by id ({@link questgenerator.load.Overrides}); they never add new ones. A mod whose files don't read is
+ * logged and left out; it never stops the others.
  */
 final class QuestFiles {
     static final String DIR = "questgenerator/";
@@ -40,6 +41,11 @@ final class QuestFiles {
 
     /** Every mod's files, in plugin order, with the server's overrides applied. */
     static List<Found> find(Path dataDir, Consumer<String> warn) {
+        return find(dataDir, warn, warn);
+    }
+
+    /** As above; {@code log} hears what each override did. */
+    static List<Found> find(Path dataDir, Consumer<String> warn, Consumer<String> log) {
         List<Found> out = new ArrayList<>();
         for (PluginBase p : PluginManager.get().getPlugins()) {
             if (!(p instanceof JavaPlugin jp) || jp.getFile() == null) continue;
@@ -51,7 +57,7 @@ final class QuestFiles {
                 warn.accept("Can't read the quests in " + jp.getFile().getFileName() + ": " + e.getMessage());
                 continue;
             }
-            int overridden = overrides(dataDir, mod, files, warn);
+            int overridden = overrides(dataDir, mod, version(p.getManifest()), files, warn, log);
             if (!files.isEmpty()) {
                 out.add(new Found(mod, jp.getFile().getFileName() + (overridden > 0 ? " (+" + overridden + " from overrides)" : ""), files));
             }
@@ -73,7 +79,7 @@ final class QuestFiles {
                         warn.accept("Can't read the quests in the pack " + mod + ": " + e.getMessage());
                         continue;
                     }
-                    int overridden = overrides(dataDir, mod, files, warn);
+                    int overridden = overrides(dataDir, mod, version(pack.getManifest()), files, warn, log);
                     if (!files.isEmpty()) out.add(new Found(mod, "the pack " + mod + (overridden > 0 ? " (+" + overridden + " from overrides)" : ""), files));
                 }
             }
@@ -145,19 +151,33 @@ final class QuestFiles {
         }
     }
 
-    /** The server's own files for a mod; returns how many were applied. */
-    private static int overrides(Path dataDir, String mod, Map<String, String> into, Consumer<String> warn) {
+    /** The server's own files for a mod, applied by id; returns how many took effect. */
+    private static int overrides(Path dataDir, String mod, String version, Map<String, String> into, Consumer<String> warn,
+            Consumer<String> log) {
         Path root = dataDir.resolve("overrides").resolve(mod.replace(':', '_'));
         if (!Files.isDirectory(root)) return 0;
-        int n = 0;
+        Map<String, String> found = new TreeMap<>();
         try (Stream<Path> walk = Files.walk(root)) {
             for (Path f : walk.filter(Files::isRegularFile).filter(x -> x.toString().endsWith(".json")).sorted().toList()) {
-                into.put(root.relativize(f).toString().replace('\\', '/'), Files.readString(f, StandardCharsets.UTF_8));
-                n++;
+                found.put(root.relativize(f).toString().replace('\\', '/'), Files.readString(f, StandardCharsets.UTF_8));
             }
         } catch (IOException e) {
             warn.accept("Can't read the overrides in " + root + ": " + e.getMessage());
+            return 0;
         }
-        return n;
+        questgenerator.load.Overrides.Result r = questgenerator.load.Overrides.apply(mod, version, into, found);
+        into.clear();
+        into.putAll(r.files());
+        for (String line : r.lines()) (line.contains(" refused: ") ? warn : log).accept(line);
+        for (String c : r.checks()) log.accept("check " + mod + ": " + c);
+        return r.applied();
+    }
+
+    private static String version(com.hypixel.hytale.common.plugin.PluginManifest m) {
+        try {
+            return m == null || m.getVersion() == null ? null : m.getVersion().toString();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 }

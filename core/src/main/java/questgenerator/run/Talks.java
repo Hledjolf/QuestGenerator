@@ -86,6 +86,20 @@ public final class Talks {
         return new java.util.TreeMap<>(givers);
     }
 
+    /** A giver by full id, or by its local id when only one mod has it; null otherwise. */
+    public Giver giver(String given) {
+        if (given == null) return null;
+        if (givers.containsKey(given)) return givers.get(given);
+        Giver found = null;
+        for (Giver g : givers.values()) {
+            if (g.id().equals(given)) {
+                if (found != null) return null;
+                found = g;
+            }
+        }
+        return found;
+    }
+
     /** The giver for an NPC role in this game, or null. */
     public Giver giverFor(String role) {
         if (role == null) return null;

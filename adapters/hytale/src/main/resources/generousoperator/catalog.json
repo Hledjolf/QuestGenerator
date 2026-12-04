@@ -6,106 +6,6 @@
   },
   "kits": [
     {
-      "id": "treasure-z1",
-      "name": "Treasure: zone 1",
-      "description": "A treasure chest's worth for zone 1: copper bars and ore, and brown mushrooms.",
-      "group": "Treasure",
-      "tags": [
-        "quest",
-        "treasure",
-        "standard"
-      ],
-      "items": [
-        {
-          "id": "Ingredient_Bar_Copper",
-          "count": 2
-        },
-        {
-          "id": "Ore_Copper",
-          "count": 4
-        },
-        {
-          "id": "Plant_Crop_Mushroom_Block_Brown",
-          "count": 2
-        }
-      ]
-    },
-    {
-      "id": "treasure-z2",
-      "name": "Treasure: zone 2",
-      "description": "A treasure chest's worth for zone 2: thorium bars and ore, and brown mushrooms.",
-      "group": "Treasure",
-      "tags": [
-        "quest",
-        "treasure",
-        "standard"
-      ],
-      "items": [
-        {
-          "id": "Ingredient_Bar_Thorium",
-          "count": 3
-        },
-        {
-          "id": "Ore_Thorium",
-          "count": 4
-        },
-        {
-          "id": "Plant_Crop_Mushroom_Block_Brown",
-          "count": 2
-        }
-      ]
-    },
-    {
-      "id": "treasure-z3",
-      "name": "Treasure: zone 3",
-      "description": "A treasure chest's worth for zone 3: cobalt bars and ore, and brown mushrooms.",
-      "group": "Treasure",
-      "tags": [
-        "quest",
-        "treasure",
-        "standard"
-      ],
-      "items": [
-        {
-          "id": "Ingredient_Bar_Cobalt",
-          "count": 4
-        },
-        {
-          "id": "Ore_Cobalt",
-          "count": 6
-        },
-        {
-          "id": "Plant_Crop_Mushroom_Block_Brown",
-          "count": 2
-        }
-      ]
-    },
-    {
-      "id": "treasure-z4",
-      "name": "Treasure: zone 4",
-      "description": "A treasure chest's worth for zone 4: adamantite bars and ore, and brown mushrooms.",
-      "group": "Treasure",
-      "tags": [
-        "quest",
-        "treasure",
-        "standard"
-      ],
-      "items": [
-        {
-          "id": "Ingredient_Bar_Adamantite",
-          "count": 3
-        },
-        {
-          "id": "Ore_Adamantite",
-          "count": 5
-        },
-        {
-          "id": "Plant_Crop_Mushroom_Block_Brown",
-          "count": 2
-        }
-      ]
-    },
-    {
       "id": "sample-reward",
       "name": "Sample: a small thank-you",
       "description": "The reward for finishing a sample quest: bread, torches and a copper bar.",
@@ -126,6 +26,43 @@
         {
           "id": "Ingredient_Bar_Copper",
           "count": 1
+        }
+      ]
+    },
+    {
+      "id": "sample-letter",
+      "name": "Sample: a letter",
+      "description": "The letter to carry in Sample: Errand.",
+      "group": "Samples",
+      "tags": [
+        "quest",
+        "sample"
+      ],
+      "reissuable": true,
+      "items": [
+        {
+          "id": "Deco_Scroll",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "sample-stash",
+      "name": "Sample: a small stash",
+      "description": "What's in the chest of Sample: The follow-up: bread and torches.",
+      "group": "Samples",
+      "tags": [
+        "quest",
+        "sample"
+      ],
+      "items": [
+        {
+          "id": "Food_Bread",
+          "count": 2
+        },
+        {
+          "id": "Furniture_Crude_Torch",
+          "count": 6
         }
       ]
     }

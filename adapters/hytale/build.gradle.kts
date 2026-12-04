@@ -5,9 +5,10 @@
 // BuffEffects are optional, each named by one class only.
 val hytaleServerJar = (findProperty("hytaleServerJar") as String?)
     ?: "${System.getenv("APPDATA")}/Hytale/install/release/package/game/latest/Server/HytaleServer.jar"
-// CommandDeck 1.3 (the shared condition library, 1.1 with entity subjects): its 1.3.0 release.
+// CommandDeck 1.4 (the shared condition library, and the event bus, which 1.3 doesn't have: only EventBus names it,
+// and the manifest still takes 1.3.0): its 1.4.0 release.
 val commandDeckJar = (findProperty("commandDeckJar") as String?)
-    ?: rootProject.file("../CommandDeck/release/1.3.0/CommandDeck-1.3.0.jar").path
+    ?: rootProject.file("../CommandDeck/release/1.4.0/CommandDeck-1.4.0.jar").path
 // BuffEffects 1.0.1 (boons, boons.md; its light fix and short-hex colours): its API is compiled against, never bundled; it's an optional dependency, and
 // every reference to it is in one class (Boons) that's touched only once BuffEffects is loaded (its api-java.md).
 val buffEffectsJar = (findProperty("buffEffectsJar") as String?)
@@ -25,11 +26,12 @@ dependencies {
     "implementation"(project(":core"))
     "compileOnly"(files(hytaleServerJar, commandDeckJar, buffEffectsJar, halsMapperApiJar, generousOperatorJar))
     "testImplementation"(files(hytaleServerJar, commandDeckJar, buffEffectsJar, halsMapperApiJar, generousOperatorJar))
+    // QuestSchemaTest: docs/quest-format.schema.json against every shipped quest file. Tests only, never bundled.
+    "testImplementation"("com.networknt:json-schema-validator:1.5.6")
 }
 
-// The manifest's version: "1.0.0" for a release, "1.0.0+dev" otherwise ("-dev" would rank below the release).
-val manifestVersion = if (rootProject.hasProperty("releaseBuild")) rootProject.version.toString()
-    else rootProject.version.toString().removeSuffix("-dev") + "+dev"
+// The manifest's version: "1.0.1" for a release, "1.0.1+dev.<n>" otherwise ("-dev" would rank below the release).
+val manifestVersion = rootProject.version.toString()
 
 // Generous Operator is required, in dev builds too since its manifest dropped QuestGenerator: an
 // edge each way, even an optional one, is a cycle that stops the server booting.
@@ -47,9 +49,12 @@ tasks.named<Jar>("jar") {
     archiveBaseName.set("QuestGenerator")
     destinationDirectory.set(rootProject.layout.buildDirectory.dir("mods"))
     from(project(":core").extensions.getByType<SourceSetContainer>()["main"].output)
+    // `java -jar QuestGenerator.jar <mod>` checks a mod's quest files; it needs no game.
+    manifest { attributes("Main-Class" to "questgenerator.hytale.check.CheckMain") }
     if (rootProject.file("LICENSE").exists()) from(rootProject.file("LICENSE"))
     // The playtest plans are for dev builds only; a release jar never carries them.
     if (rootProject.hasProperty("releaseBuild")) exclude("playtest/**")
+    else from(rootProject.tasks.named("buildRecord"))
 }
 
 // The Guide and First Steps, handed over to HytaleTutorial: the adapter's tests still play them,

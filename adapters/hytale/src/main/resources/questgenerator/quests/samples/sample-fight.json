@@ -1,11 +1,15 @@
 {
   "format": "questgenerator.quests",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "kind": "quest",
   "id": "sample-fight",
   "type": "side",
   "title": "questgenerator.sample.5.title",
   "summary": "questgenerator.sample.5.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 4
+  },
   "zone": 1,
   "band": "errand",
   "scope": {
@@ -67,7 +71,8 @@
           "type": "kill",
           "thing": "quarry",
           "count": 2,
-          "show": "questgenerator.sample.5.again.show"
+          "show": "questgenerator.sample.5.again.show",
+          "hint": "questgenerator.sample.5.again.hint"
         }
       ]
     },

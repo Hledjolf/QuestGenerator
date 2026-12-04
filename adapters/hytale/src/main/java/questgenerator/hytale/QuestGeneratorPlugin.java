@@ -1,5 +1,6 @@
 package questgenerator.hytale;
 
+import questgenerator.run.Pos;
 import com.hypixel.hytale.server.core.event.events.BootEvent;
 import com.hypixel.hytale.server.core.event.events.player.AddPlayerToWorldEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerChatEvent;
@@ -33,13 +34,12 @@ import questgenerator.api.QuestGeneratorApi;
 import questgenerator.json.Json;
 import questgenerator.load.ModContent;
 import questgenerator.load.PackCommands;
-import questgenerator.model.Problem;
-import questgenerator.model.Quest;
 import questgenerator.run.Engine;
 import questgenerator.run.Instance;
 import questgenerator.hytale.window.QuestLogWindow;
 import questgenerator.run.Event;
 import questgenerator.run.QuestLog;
+import questgenerator.run.Starts;
 
 /**
  * QuestGenerator for Hytale. At boot it reads every mod's quest sidecars, restores the saved instances and starts
@@ -52,6 +52,10 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
 
     private volatile Engine engine;
     private volatile HytaleHost host;
+    /** CommandDeck's event bus, or null when this CommandDeck has none. */
+    private volatile EventBus bus;
+    /** The core's host: every quest decision; {@link #host} only reads and acts on the game. */
+    private volatile questgenerator.run.Director director;
     private final Conversations conversations = new Conversations(this);
     private final Guide guide = new Guide();
     private final Constructors constructors = new Constructors(this);
@@ -81,11 +85,14 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
 
     @Override
     protected void setup() {
-        QuestLogWindow.names = HytaleHost::name;
+        QuestLogWindow.names = HytaleHost::nameOf;
         Signals.register(this);
         // Generous Operator's quest-item slot: it has set up before us, since we require it.
         if (QuestItemSlot.register()) info("registered as Generous Operator's quest-item source");
         else getLogger().atWarning().log("[QuestGenerator] Generous Operator refused the quest-item source (not set up, or older than 1.1)");
+        // CommandDeck has set up before us too: quests' events on its bus, and conditions about quests in its library.
+        bus = EventBus.register(this::info, this::warn);
+        QuestConditions.register(this, this::warn);
         // The API is published now, so mods that set up after us (a calendar's occasion source) can register before
         // the quests have booted; calls wait for the engine (an empty answer before it), registrations are kept.
         QuestGeneratorApi.publish(() -> engine, new QuestGeneratorApi.Runner() {
@@ -106,7 +113,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 com.hypixel.hytale.server.core.HytaleServer.SCHEDULED_EXECUTOR.schedule(() -> onWorld(() -> {
                     mirror.forget(id);
                     if (engine != null && HytaleHost.player(id) != null) {
-                        host.tellMissed(id);
+                        director.tellMissed(id);
                         engine.playerJoined(id);
                     }
                 }), JOIN_DELAY_SECONDS, TimeUnit.SECONDS);
@@ -141,7 +148,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 onWorld(() -> {
                     if (engine == null) return;
                     if (!pick) {
-                        HytaleHost.Pos p = HytaleHost.entityPos(id);
+                        Pos p = HytaleHost.posOf(id);
                         Event ev = Event.of("speak", id).saying(text);
                         signalNow(p == null ? ev : ev.at(p.x(), p.y(), p.z()));
                     }
@@ -181,16 +188,8 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             Rewards rewards = Rewards.find(this::info);
             info(rewards == null ? "Generous Operator isn't installed (or is older than 1.1): quest rewards are skipped."
                     : "Rewards through Generous Operator (API " + rewards.version() + ").");
-            // Our zone treasure kits, as Generous Operator rates and trusts them: for the server's quests
-            // (the constructor's) and for ours (Sample: Treasure). A little later: at boot its catalogs may not be read.
+            // A little later (at boot Generous Operator's catalogs may not be read yet):
             if (rewards != null) com.hypixel.hytale.server.core.HytaleServer.SCHEDULED_EXECUTOR.schedule(() -> {
-                for (String kit : Constructors.ownKits()) {
-                    if (!kit.contains("/treasure-z")) continue;
-                    String forDefault = rewards.check(kit, null, questgenerator.construct.Compiler.MOD);
-                    String forUs = rewards.check(kit, null, "Hledjolf:QuestGenerator");
-                    info("kit " + kit + ": zone " + rewards.zone(kit, questgenerator.construct.Compiler.MOD) + "; for default "
-                            + (forDefault == null ? "ok" : forDefault) + "; for QuestGenerator " + (forUs == null ? "ok" : forUs));
-                }
                 // Every kit the constructor's Reward list can't offer, and why (Generous Operator's refusal), with
                 // each kit's zone: so a kit missing from the list can be told from the log (2026-11-18 playtest).
                 StringBuilder zones = new StringBuilder();
@@ -201,12 +200,17 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                             .append(rewards.zone(k.id(), questgenerator.construct.Compiler.MOD));
                 }
                 info("kit zones (Generous Operator's power verdict): " + zones);
+                onWorld(() -> {
+                    if (engine != null) for (String l : starts(engine).excessiveShowcase(questIds(), rewards::zone)) questLog("check " + l);
+                });
             }, 20, TimeUnit.SECONDS);
             List<ModContent> contents = read();
             Map<String, Object> saved = readSave();
             host = new HytaleHost(this, rewards);
+            director = new questgenerator.run.Director(host);
             onWorld(() -> {
-                Engine e = new Engine(host, "hytale", System.nanoTime());
+                Engine e = new Engine(director, "hytale", System.nanoTime());
+                director.attach(e);
                 for (ModContent c : contents) e.add(c);
                 for (String n : constructors.addTests(e)) questLog("restore: " + n);
                 if (saved != null) {
@@ -214,7 +218,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                     restorePending(saved);
                     guide.restore(saved);
                     tracker.restore(saved.get("tracking"));
-                    host.restoreLater(saved.get("missedBanners"));
+                    director.restoreMissed(saved.get("missedBanners"));
                 }
                 constructors.tidyTests(e);
                 engine = e;
@@ -254,11 +258,12 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 questLog("boot: " + questIds.size() + " quests, " + e.running().size() + " running");
                 HalsMapperPlaces hm = HalsMapperPlaces.find();
                 info(hm == null ? "Hal's Mapper's places: not installed." : "Hal's Mapper's places answer: " + hm.summary() + ".");
+                SpellCrafterCasts spells = host.spellCrafter();
+                info(spells == null ? "SpellCrafter's casts: not reported (cast objectives are dormant)." : "SpellCrafter's casts: listening (API " + spells.version() + ").");
                 // Each quest that can't run here, and why (2026-11-16 playtest, s7.2: a dormant quest showed only in the Quest Log).
-                for (String id : questIds) {
-                    List<String> why = e.dormant(id);
-                    if (!why.isEmpty()) questLog("boot: dormant " + id + ": " + String.join(", ", why));
-                }
+                for (String line : starts(e).dormantLines(questIds())) questLog("boot: " + line);
+                String off = starts(e).showcaseOffLine(questIds());
+                if (off != null) questLog("boot: " + off);
                 for (String p : host.online()) e.playerJoined(p);
                 QuestGeneratorApi api = QuestGeneratorApi.get();
                 if (api != null && api.occasionSource() != null) e.registerOccasionSource(api.occasionSource());
@@ -283,24 +288,21 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         List<String> ids = new ArrayList<>();
         int bad = 0;
         List<PackCommands.PackCommand> roots = new ArrayList<>();
-        for (QuestFiles.Found f : QuestFiles.find(getDataDirectory(), this::warn)) {
+        List<QuestFiles.Found> found = QuestFiles.find(getDataDirectory(), this::warn, this::questLog);
+        // The constructor's templates are sidecars too (any mod's questgenerator.templates files).
+        if (constructors != null) constructors.setTemplates(Constructors.readTemplates(found, this::warn));
+        for (QuestFiles.Found f : found) {
             ModContent c = QuestFiles.load(f);
             out.add(c);
             String commands = f.files().get(PackCommands.FILE);
             if (commands != null) {
-                List<String> quests = new ArrayList<>();
-                for (Quest q : c.quests().values()) {
-                    if (!q.silent()) quests.add(q.fullId());
-                }
-                PackCommands.Result r = PackCommands.read(f.mod(), commands, quests, c.givers().keySet());
+                PackCommands.Result r = PackCommands.read(f.mod(), commands, c.listedQuestIds(), c.givers().keySet());
                 for (String p : r.problems()) warn(f.where() + ": " + p);
                 if (r.command() != null) roots.add(r.command());
             }
-            for (Problem p : c.problems()) {
-                if (p.refused()) warn(f.where() + ": " + p.line());
-                else questLog("check " + f.where() + ": " + p.line());
-            }
-            for (Quest q : c.quests().values()) ids.add(q.fullId());
+            for (String p : c.refusalLines()) warn(f.where() + ": " + p);
+            for (String p : c.checkLines()) questLog("check " + f.where() + ": " + p);
+            ids.addAll(c.questIds());
             bad += c.refused().size();
             info(f.where() + ": " + c.quests().size() + " quests" + (c.refused().isEmpty() ? "" : ", refused " + c.refused()));
         }
@@ -416,12 +418,12 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         if (giver == null) return null;
         questgenerator.model.Giver g = giver(giver);
         String npc = guide.npc(giver);
-        HytaleHost.Pos at = npc == null ? null : HytaleHost.entityPos(npc);
+        Pos at = npc == null ? null : HytaleHost.posOf(npc);
         String role = g == null ? null : g.npc().get("hytale");
         String name = role == null ? null : QuestFiles.translate(null, "server.npcRoles." + role + ".name");
         if (name == null) name = g == null ? giver : g.id();
         if (at == null) return "The " + name + " isn't standing anywhere right now.";
-        HytaleHost.Pos me = HytaleHost.entityPos(player);
+        Pos me = HytaleHost.posOf(player);
         long d = me == null ? -1 : Math.round(Math.sqrt(Math.pow(at.x() - me.x(), 2) + Math.pow(at.z() - me.z(), 2)));
         return "The " + name + " stands at " + Math.round(at.x()) + ", " + Math.round(at.y()) + ", " + Math.round(at.z())
                 + (d < 0 ? "." : " (" + d + " blocks away).");
@@ -465,10 +467,11 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         }
         try {
             host.sweep();
+            director.sweep();
             conversations.tick(e);
             // Where each player stands, for reach (areas, places, routes).
             for (String p : host.online()) {
-                HytaleHost.Pos pos = HytaleHost.entityPos(p);
+                Pos pos = HytaleHost.posOf(p);
                 if (pos != null) e.event(Event.of("reach", p).at(pos.x(), pos.y(), pos.z()));
             }
             e.tick();
@@ -494,7 +497,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         if (guide.waitingForPrefab.isEmpty()) return;
         HalsMapperPlaces hm = host.halsMapper();
         if (hm == null || !hm.can("prefabs")) return;
-        HytaleHost.Pos s = HytaleHost.worldSpawn();
+        Pos s = HytaleHost.spawnPoint();
         if (s == null) return;
         for (questgenerator.model.Giver g : guide.waitingForPrefab) {
             Object h = giverSearches.get(g.fullId());
@@ -502,15 +505,15 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 giverSearches.put(g.fullId(), hm.findPrefabs(s.world(), s.x(), s.y(), s.z(), List.of(g.prefabKind()), 1));
                 continue;
             }
-            HalsMapperPlaces.Answer a = hm.poll(h);
+            questgenerator.run.Mapper.Answer a = hm.poll(h);
             if (!a.done()) continue;
             guide.waitingForPrefab.remove(g);
             if (!"ok".equals(a.status()) || a.found().isEmpty()) {
                 questLog(g.fullId() + " wasn't placed: Hal's Mapper found no " + g.prefabKind() + " (" + a.status() + ")");
                 continue;
             }
-            HalsMapperPlaces.Found f = a.found().get(0);
-            String r = guide.place(g, new HytaleHost.Pos(f.world(), f.x(), f.y(), f.z()), true);
+            questgenerator.run.Mapper.Found f = a.found().get(0);
+            String r = guide.place(g, new Pos(f.world(), f.x(), f.y(), f.z()), true);
             conversations.known(guide.npc(g.fullId()), g.npc().get("hytale"));
             questLog(r);
             save();
@@ -548,8 +551,8 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         boolean running = QuestLog.active(e, player).stream().anyMatch(x -> x.quest().equals(quest));
         if (on && !running) return "That quest isn't running for you.";
         tracker.track(player, quest, on);
-        Quest q = e.quest(quest);
-        String title = q == null ? quest : HytaleHost.translateFor(player, q.title());
+        String key = e.titleKey(quest);
+        String title = key == null ? quest : HytaleHost.translateFor(player, key);
         if (!on) return title + " is off the screen (still in your Quest Log).";
         return title + " is on the screen" + (tracker.count(player) == 1 ? " (you track one quest at a time: /quest track count 2 for more)" : "") + ".";
     }
@@ -653,31 +656,21 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
     /** A giver by full id, or by its local id when only one mod has it. */
     questgenerator.model.Giver giver(String given) {
         Engine e = engine;
-        if (e == null) return null;
-        Map<String, questgenerator.model.Giver> all = e.talks().givers();
-        if (all.containsKey(given)) return all.get(given);
-        questgenerator.model.Giver found = null;
-        for (questgenerator.model.Giver g : all.values()) {
-            if (g.id().equals(given)) {
-                if (found != null) return null;
-                found = g;
-            }
-        }
-        return found;
+        return e == null ? null : e.talks().giver(given);
     }
 
     /** {@code /quest giver place <giver> [here]}: at this player's feet, or where it would stand by itself. */
     String giverPlace(String given, String player, boolean here) {
         questgenerator.model.Giver g = giver(given);
         if (g == null) return "No giver " + given + " (or it's in several mods: give its full id).";
-        HytaleHost.Pos p;
+        Pos p;
         if (here) {
-            p = player == null ? null : HytaleHost.entityPos(player);
+            p = player == null ? null : HytaleHost.posOf(player);
             if (p == null) return "Run it as a player, where the giver should stand.";
         } else {
-            HytaleHost.Pos s = HytaleHost.worldSpawn();
+            Pos s = HytaleHost.spawnPoint();
             if (s == null) return "There's no world spawn.";
-            p = new HytaleHost.Pos(s.world(), s.x() + Guide.OFFSET[0], s.y() + Guide.OFFSET[1], s.z() + Guide.OFFSET[2]);
+            p = new Pos(s.world(), s.x() + Guide.OFFSET[0], s.y() + Guide.OFFSET[1], s.z() + Guide.OFFSET[2]);
         }
         conversations.forget(guide.npc(g.fullId()));
         String r = guide.place(g, p, !here);
@@ -715,16 +708,18 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         QuestLogWindow w = new QuestLogWindow(() -> onWorldAndWait(() -> {
             Engine e = engine;
             if (only != null) {
+                Starts st = starts(e);
                 return new QuestLogWindow.Data(keep(QuestLog.active(e, player), only), keep(QuestLog.completed(e, player), only), List.of(),
-                        key -> HytaleHost.translateFor(player, key), host.hintsOn(player), startable(e, player, only),
-                        keepOffers(offered(e, player), only),
+                        key -> HytaleHost.translateFor(player, key), director.hintsOn(player), offers(st.startable(questIds(), player, only)),
+                        keepOffers(offers(st.offered(player)), only),
                         new QuestLogWindow.Tracking(java.util.Set.copyOf(tracker.tracked(player)), tracker.count(player), mirror.broken() ? 0 : tracker.most()),
-                        List.of());
+                        offers(st.showcase(questIds(), player, only)));
             }
+            Starts st = starts(e);
             return new QuestLogWindow.Data(QuestLog.active(e, player), QuestLog.completed(e, player), QuestLog.noticed(e, player),
-                    key -> HytaleHost.translateFor(player, key), host.hintsOn(player), offers(e, player), offered(e, player),
+                    key -> HytaleHost.translateFor(player, key), director.hintsOn(player), offers(st.serverQuests(questIds(), player)), offers(st.offered(player)),
                     new QuestLogWindow.Tracking(java.util.Set.copyOf(tracker.tracked(player)), tracker.count(player), mirror.broken() ? 0 : tracker.most()),
-                    samples(e, player));
+                    offers(st.showcase(questIds(), player, null)));
         }), new QuestLogWindow.Starter() {
             @Override
             public String start(String quest, String mode) {
@@ -759,137 +754,44 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         return all.stream().filter(x -> only.contains(x.quest())).toList();
     }
 
-    /** A pack's quests that start by command, each with Start (or why not), for its command root's Quest Log. */
-    private List<QuestLogWindow.Offer> startable(Engine e, String player, java.util.Set<String> only) {
-        List<QuestLogWindow.Offer> out = new ArrayList<>();
-        for (String id : questIds()) {
-            Quest q = e.quest(id);
-            if (q == null || !only.contains(id) || q.silent() || !q.availability().startsBy("command")) continue;
-            String why = null;
-            List<String> dormant = e.dormant(id);
-            if (!dormant.isEmpty()) why = "Not available on this server: " + String.join(", ", dormant) + ".";
-            else if (q.isShared()) why = "A quest for everyone together: an operator starts it.";
-            else {
-                String key = e.unavailable(id, player);
-                if (key != null) why = HytaleHost.translateFor(player, key);
-            }
-            out.add(new QuestLogWindow.Offer(id, q.title(), q.summary(), why, e.availableModes(id, player), e.greyedModes(id, player)));
-        }
-        return out;
+    /** The core's rules for starting quests from the Quest Log. */
+    private Starts starts(Engine e) {
+        return new Starts(e, QuestCommand::operator, HytaleHost::translateFor);
     }
 
-    /** The server's own quests a player can start from the Quest Log (constructor.md section 6). */
-    private List<QuestLogWindow.Offer> offers(Engine e, String player) {
+    /** The core's offers, as the window draws them. */
+    private static List<QuestLogWindow.Offer> offers(List<Starts.Offer> from) {
         List<QuestLogWindow.Offer> out = new ArrayList<>();
-        for (String id : questIds()) {
-            Quest q = e.quest(id);
-            if (q == null || !questgenerator.construct.Compiler.MOD.equals(q.mod()) || q.id().startsWith("try-") || q.silent()) continue;
-            if (!q.availability().startsBy("command")) continue;
-            String why = null;
-            List<String> dormant = e.dormant(id);
-            if (!dormant.isEmpty()) {
-                why = "Not available on this server yet: " + String.join(", ", dormant) + ".";
-            } else if (q.isShared()) {
-                // quest-format.md 3, start: operators get Start, the same as /quest start; others are told.
-                why = sharedWhy(e, id, player);
-            } else {
-                String key = e.unavailable(id, player);
-                if (key != null) why = HytaleHost.translateFor(player, key);
-            }
-            out.add(new QuestLogWindow.Offer(id, q.title(), q.summary(), why, e.availableModes(id, player), e.greyedModes(id, player)));
-        }
-        return out;
-    }
-
-    /** QuestGenerator's own samples (release-1.0.md, "Samples"): the Samples tab, each with Start. */
-    private List<QuestLogWindow.Offer> samples(Engine e, String player) {
-        List<QuestLogWindow.Offer> out = new ArrayList<>();
-        for (String id : questIds()) {
-            Quest q = e.quest(id);
-            if (!settings.samples) break;
-            if (q == null || !SAMPLES_MOD.equals(q.mod()) || !q.id().startsWith("sample-") || q.silent()) continue;
-            String why = null;
-            List<String> dormant = e.dormant(id);
-            if (!dormant.isEmpty()) {
-                why = "Not available on this server: " + String.join(", ", dormant) + ".";
-            } else if (q.isShared()) {
-                // quest-format.md 3, start: operators get Start, the same as /quest start; others are told.
-                why = sharedWhy(e, id, player);
-            } else {
-                String key = e.unavailable(id, player);
-                if (key != null) why = HytaleHost.translateFor(player, key);
-            }
-            out.add(new QuestLogWindow.Offer(id, q.title(), q.summary(), why, e.availableModes(id, player), e.greyedModes(id, player)));
-        }
-        out.sort(java.util.Comparator.comparing(o -> sampleOrder(o.quest())));
-        return out;
-    }
-
-    static final String SAMPLES_MOD = "Hledjolf:QuestGenerator";
-    /** The samples in release-1.0.md's order, S1 to S10. */
-    static final List<String> SAMPLE_ORDER = List.of("gather-and-craft", "break-and-build", "hunt", "treasure", "fight", "explore",
-            "talk-and-choose", "weather-and-moon", "noticing", "everyone-together");
-
-    static int sampleOrder(String fullId) {
-        int i = SAMPLE_ORDER.indexOf(fullId.substring(fullId.indexOf("/sample-") + "/sample-".length()));
-        return i < 0 ? SAMPLE_ORDER.size() : i;
-    }
-
-    /** Quests offered to the player ({@code start: offer}, the Offered tab). */
-    private List<QuestLogWindow.Offer> offered(Engine e, String player) {
-        List<QuestLogWindow.Offer> out = new ArrayList<>();
-        for (Quest q : e.offered(player)) {
-            out.add(new QuestLogWindow.Offer(q.fullId(), q.title(), q.summary(), null, q.isShared() ? List.of() : e.availableModes(q.fullId(), player), q.isShared() ? Map.of() : e.greyedModes(q.fullId(), player)));
-        }
+        for (Starts.Offer o : from) out.add(new QuestLogWindow.Offer(o.quest(), o.title(), o.summary(), o.why(), o.modes(), o.greyed(), o.group(), o.with()));
         return out;
     }
 
     private String acceptFromLog(String quest, String mode, String player) {
         Engine e = engine;
-        if (e == null || e.quest(quest) == null) return "That quest isn't loaded any more.";
-        try {
-            String why = e.accept(quest, player, mode);
-            if (why != null) return HytaleHost.translateFor(player, why);
-            questLog("quest log: " + HytaleHost.name(player) + " accepted " + quest + (mode == null ? "" : " (" + mode + ")"));
-            return null;
-        } catch (RuntimeException ex) {
-            return "Couldn't accept it: " + ex.getMessage();
-        }
-    }
-
-    /** Why a quest for everyone has no Start button for this player, or null when they may start it (an operator). */
-    private static String sharedWhy(Engine e, String id, String player) {
-        if (e.running().stream().anyMatch(r -> r.quest.fullId().equals(id))) return "Running now, for everyone: see the Active tab.";
-        return QuestCommand.operator(player) ? null : "An operator starts this one.";
+        if (e == null) return "That quest isn't loaded any more.";
+        Starts.Outcome o = starts(e).accept(quest, mode, player, HytaleHost.nameOf(player));
+        if (o.log() != null) questLog(o.log());
+        return o.why();
     }
 
     private String startFromLog(String quest, String mode, String player) {
         Engine e = engine;
-        if (e == null || e.quest(quest) == null) return "That quest isn't loaded any more.";
-        if (e.quest(quest).isShared()) {
-            // For everyone: only an operator, and it starts as /quest start does.
-            if (!QuestCommand.operator(player)) return "An operator starts this one.";
-            try {
-                Instance in = e.start(quest, null, false, mode, null);
-                questLog("quest log: operator " + HytaleHost.name(player) + " started " + quest + " for everyone" + (mode == null ? "" : " (" + mode + ")"));
-                return in == null ? "It's already running." : null;
-            } catch (RuntimeException ex) {
-                return "Couldn't start it: " + ex.getMessage();
-            }
-        }
-        String why = e.unavailable(quest, player);
-        if (why != null) return HytaleHost.translateFor(player, why);
-        try {
-            Instance in = e.start(quest, player, false, mode, null);
-            questLog("quest log: " + HytaleHost.name(player) + " started " + quest + (mode == null ? "" : " (" + mode + ")"));
-            return in == null ? "It's already running." : null;
-        } catch (RuntimeException ex) {
-            return "Couldn't start it: " + ex.getMessage();
-        }
+        if (e == null) return "That quest isn't loaded any more.";
+        Starts.Outcome o = starts(e).start(quest, mode, player, HytaleHost.nameOf(player));
+        if (o.log() != null) questLog(o.log());
+        return o.why();
+    }
+
+    EventBus bus() {
+        return bus;
     }
 
     HytaleHost host() {
         return host;
+    }
+
+    questgenerator.run.Director director() {
+        return director;
     }
 
     void pickedUp(String player, String spawn) {
@@ -914,11 +816,6 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         return refused;
     }
 
-    /** Operators' per-quest reward switches come with Mod Settings Manager's settings; on until then. */
-    boolean rewardsOn(Quest q) {
-        return true;
-    }
-
     // ---- saving -------------------------------------------------------------------------------------------
 
     private Path saveFile() {
@@ -931,9 +828,10 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         if (e == null) return "Nothing to save yet.";
         Map<String, Object> all = new LinkedHashMap<>(e.save());
         all.put("pendingRemoval", new ArrayList<>(host.pendingRemoval));
+        all.put("pendingRoles", new java.util.TreeMap<>(host.pendingRoles));
         all.put("givers", guide.save());
         all.put("tracking", tracker.save());
-        all.put("missedBanners", host.saveLater());
+        all.put("missedBanners", director.saveMissed());
         try {
             Files.createDirectories(getDataDirectory());
             Path tmp = saveFile().resolveSibling("instances.json.tmp");
@@ -966,6 +864,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         if (saved.get("pendingRemoval") instanceof List<?> l) {
             for (Object o : l) host.pendingRemoval.add(String.valueOf(o));
         }
+        if (saved.get("pendingRoles") instanceof Map<?, ?> m) m.forEach((npc, role) -> host.pendingRoles.put(String.valueOf(npc), String.valueOf(role)));
     }
 
     /** Reads the quest files again; running instances are saved and restored under the new definitions. */
@@ -975,7 +874,8 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         settings.read(getDataDirectory(), this::warn);
         List<ModContent> contents = read();
         Map<String, Object> saved = old.save();
-        Engine e = new Engine(host, "hytale", System.nanoTime());
+        Engine e = new Engine(director, "hytale", System.nanoTime());
+        director.attach(e);
         for (ModContent c : contents) e.add(c);
         constructors.addTests(e);
         List<String> notes = e.restore(Json.parseObject(Json.write(saved)));
@@ -997,7 +897,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
 
     /** Who ran an operator's command, for {@code quests.log}: the player's name, or "console". */
     static String actor(String player) {
-        return player == null ? "console" : HytaleHost.name(player);
+        return player == null ? "console" : HytaleHost.nameOf(player);
     }
 
     /** A line for {@code quests.log} (operators.md, "Logs"). */

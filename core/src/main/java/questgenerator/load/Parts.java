@@ -16,6 +16,12 @@ import questgenerator.model.Node;
 final class Parts {
     private Parts() {}
 
+    /** The widest {@code near} (11.2). */
+    static final long NEAR_MOST = 128;
+
+    /** Actions that load but aren't carried out yet (section 12, {@code not_built}). */
+    static final Set<String> NOT_BUILT = Set.of("run_macro", "hytale.change_reputation");
+
     static final String[] OPS = {"eq", "ne", "lt", "le", "gt", "ge"};
 
     /** CommandDeck's shared condition types (commanddeck.conditions 1.1, CommandDeck 1.3.0), checked by its library. */
@@ -28,7 +34,7 @@ final class Parts {
     static final Set<String> RESERVED_OBJECTIVES = Set.of("deliver_player", "use_item_on", "escort", "race", "carry",
             "hold", "world_state", "travel", "catch", "heal", "affect", "offer");
 
-    static final Set<String> RESERVED_ACTIONS = Set.of("react", "follow", "steal", "truce", "movement", "name", "combine");
+    static final Set<String> RESERVED_ACTIONS = Set.of("react", "follow", "steal", "truce", "movement", "name", "combine", "count");
 
     /** Section 13, "for the targets". */
     static final Set<String> RESERVED_CONDITIONS = Set.of("seen_by");
@@ -129,6 +135,13 @@ final class Parts {
                 String q = c.contentId("quest", true);
                 if (q != null) c.refAt(Reading.RefKind.QUEST, q, c.at("quest"), NONE, null);
                 c.choice("is", null, "active", "complete", "failed", "never", "available");
+            }
+            case "near" -> {
+                // 1.1: a location alias, or a place another mod registers (its qualified name).
+                if (c.map.get("at") instanceof String s && s.indexOf('/') >= 0) c.contentId("at", true);
+                else c.ref(Reading.RefKind.ALIAS, "at", true, LOCATION);
+                Long within = c.whole("within", 8L, false, 1);
+                if (within != null && within > NEAR_MOST) c.invalid("within", "\"within\" is at most " + NEAR_MOST + " blocks");
             }
             case "installed" -> {
                 String mod = c.str("mod", true);
@@ -410,7 +423,7 @@ final class Parts {
             }
             case "start_quest" -> {
                 String q = a.contentId("quest", true);
-                if (q != null) a.refAt(Reading.RefKind.QUEST, q, a.at("quest"), NONE, null);
+                if (q != null) a.refAt(Reading.RefKind.QUEST, q, a.at("quest"), Set.of("start"), null);
                 if (a.has("mode")) {
                     String mode = a.id("mode", true);
                     if (q != null && mode != null) a.refAt(Reading.RefKind.QUEST_MODE, q, a.at("mode"), NONE, mode);
@@ -503,6 +516,9 @@ final class Parts {
         }
         a.finish();
         a.values.remove("do");
+        if (NOT_BUILT.contains(does)) {
+            a.r.warn(questgenerator.model.Problem.NOT_BUILT, a.ptr, "\"" + does + "\" isn't carried out by this QuestGenerator yet: the quest runs, and the action is skipped");
+        }
         return new Node(does, a.values, a.ptr);
     }
 
@@ -724,6 +740,7 @@ final class Parts {
             }
             case "leave" -> o.ref(Reading.RefKind.ALIAS, "area", true, AREA);
             case "shoot" -> holding(o);
+            case "cast" -> cast(o);
             case "clear" -> o.ref(Reading.RefKind.ALIAS, "at", true, LOCATION);
             default -> {
                 if (RESERVED_OBJECTIVES.contains(type)) o.invalid("type", "\"" + type + "\" is reserved for a later format");
@@ -780,6 +797,39 @@ final class Parts {
         o.raw("target");
         o.raw("spawns");
         o.raw("thing");
+    }
+
+    /**
+     * {@code cast} (1.1): exactly one of {@code spell} (an id or a list), {@code category} or {@code group}
+     * (SpellCrafter's ids, opaque here); {@code vessel}; {@code target} (optional); {@code at} + {@code within};
+     * {@code result}.
+     */
+    private static void cast(Ctx o) {
+        String which = o.oneOf("spell", "category", "group");
+        if (which != null) {
+            Object v = o.map.get(which);
+            if (v instanceof String s && !s.isEmpty()) {
+                o.raw(which);
+                o.values.put(which, List.of(s));
+            } else {
+                strings(o, which);
+            }
+        }
+        o.raw("spell");
+        o.raw("category");
+        o.raw("group");
+        if (o.has("vessel")) o.choice("vessel", null, "scroll", "potion", "wand");
+        else o.raw("vessel");
+        if (o.has("target") || o.has("spawns") || o.has("thing")) target(o);
+        if (o.has("at")) {
+            o.ref(Reading.RefKind.ALIAS, "at", true, LOCATION);
+            o.whole("within", 8L, false, 1);
+        } else {
+            o.raw("at");
+            o.notHere("within", "goes with \"at\"");
+            o.raw("within");
+        }
+        o.choice("result", "cast", "cast", "fizzled", "any");
     }
 
     /** {@code cause}: the game's own damage cause names, opaque here. */

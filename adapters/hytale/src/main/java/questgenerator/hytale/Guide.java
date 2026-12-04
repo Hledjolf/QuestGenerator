@@ -1,5 +1,6 @@
 package questgenerator.hytale;
 
+import questgenerator.run.Pos;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,18 +104,18 @@ final class Guide {
                 out.add(g.fullId() + " waits for Hal's Mapper to find the nearest " + g.prefabKind() + " to the world spawn.");
                 continue;
             }
-            HytaleHost.Pos s = HytaleHost.worldSpawn();
+            Pos s = HytaleHost.spawnPoint();
             if (s == null) {
                 out.add(g.fullId() + " wasn't placed: no world spawn.");
                 continue;
             }
-            out.add(place(g, new HytaleHost.Pos(s.world(), s.x() + OFFSET[0] + slot * STEP, s.y() + OFFSET[1], s.z() + OFFSET[2]), true));
+            out.add(place(g, new Pos(s.world(), s.x() + OFFSET[0] + slot * STEP, s.y() + OFFSET[1], s.z() + OFFSET[2]), true));
         }
         return out;
     }
 
     /** Places a giver's NPC at a spot (removing its old one). Returns a line for the log or the operator. */
-    synchronized String place(Giver g, HytaleHost.Pos at, boolean ground) {
+    synchronized String place(Giver g, Pos at, boolean ground) {
         String role = g.npc().get("hytale");
         if (role == null) return g.fullId() + " has no Hytale role to place.";
         String old = npc(g.fullId());

@@ -23,7 +23,7 @@ public final class ContentLoader {
     /** The format id every file carries, which is also the contract id. */
     public static final String FORMAT = "questgenerator.quests";
     public static final int MAJOR = 1;
-    public static final int MINOR = 0;
+    public static final int MINOR = 1;
 
     private record Read(String file, String kind, Reading r, Object value) {}
 
@@ -236,7 +236,7 @@ public final class ContentLoader {
         return new Read(file, k, r, value);
     }
 
-    /** Checks {@code format_version}: refuses a newer major (1.1). An older major (the draft, "0.1") loads as 1.0. */
+    /** Checks {@code format_version}: refuses a newer major (2.0). An older major (the draft, "0.1") loads as 1.0. */
     private static boolean version(Ctx root) {
         String v = root.str("format_version", true);
         if (v == null) return false;
@@ -285,6 +285,9 @@ public final class ContentLoader {
                         r.refuse(Problem.INVALID, ref.pointer(), "quest \"" + quest.id() + "\" isn't offered by givers: none of its ways in has \"start\": \"giver\"");
                     }
                     if (k.startsWith("offer:")) offer(ref, k.substring(6), quest, r, givers);
+                    if (quest.retired() && (k.equals("giver") || k.equals("start"))) {
+                        r.warn(Problem.RETIRED_REFERENCE, ref.pointer(), "quest \"" + quest.id() + "\" is retired: it never starts");
+                    }
                 }
             }
             case QUEST_STEP -> {

@@ -3,8 +3,41 @@
 // The layout and the checks follow CommandDeck's (read as a pattern, not a dependency).
 plugins { base }
 
-val releaseVersion = "1.0.0"
-version = if (hasProperty("releaseBuild")) releaseVersion else "$releaseVersion-dev"
+val releaseVersion = "1.0.1"
+// ---- Dev build version, the same block as the ecosystem's other mods. An unreleased build is
+// <releaseVersion>+dev.<commit count>, worked out from git when the build runs. The commit, whether it's dirty, and
+// the build time go in build.json inside the jar. Dirty means uncommitted changes to tracked files, other than the
+// playtest notes (the ready step writes a line there). Outside a git checkout the version is <releaseVersion>+dev.
+val playtestNotes = "PLAY" + "TEST.md"
+val isReleaseBuild = hasProperty("releaseBuild")
+fun git(vararg args: String): String? = try {
+    val p = ProcessBuilder("git", *args).directory(rootDir).redirectErrorStream(false).start()
+    val out = p.inputStream.bufferedReader().readText().trim()
+    if (p.waitFor() == 0) out else null
+} catch (e: Exception) { null }
+val devCount = git("rev-list", "--count", "HEAD")
+val devCommit = git("rev-parse", "--short", "HEAD")
+val devDirty = git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)" + playtestNotes)
+    ?.isNotEmpty() ?: false
+version = if (isReleaseBuild) releaseVersion else if (devCount == null) "$releaseVersion+dev" else "$releaseVersion+dev.$devCount"
+extra["isReleaseBuild"] = isReleaseBuild
+extra["jarVersion"] = version.toString()
+fun jsonText(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+// The build record without its tests; the ready step adds them to the frozen copy.
+fun buildRecordText(tests: String?) = "{\"version\": ${jsonText(version.toString())}, \"commit\": ${jsonText(devCommit ?: "unknown")}, " +
+    "\"dirty\": $devDirty, \"built\": ${jsonText(java.time.OffsetDateTime.now().withNano(0).toString())}" +
+    (if (tests != null) ", \"tests\": $tests" else "") + "}\n"
+val buildRecord = tasks.register("buildRecord") {
+    description = "Writes build.json (version, commit, dirty, built) for the dev jar."
+    val out = layout.buildDirectory.dir("build-record")
+    inputs.property("version", version.toString())
+    inputs.property("commit", devCommit ?: "unknown")
+    inputs.property("dirty", devDirty)
+    outputs.dir(out)
+    onlyIf { !isReleaseBuild }
+    doLast { out.get().file("build.json").asFile.writeText(buildRecordText(null)) }
+}
+// ---- end of the dev build version block
 
 subprojects {
     version = rootProject.version
@@ -89,21 +122,122 @@ val checkAdapterIsolation = tasks.register("checkAdapterIsolation") {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// checkThinAdapter: the core is the mod; an adapter is a translator. It reads the game and acts on it, and makes
+// no quest decision: the core's Director decides what a quest does in the world, through the Game interface. In
+// practice an adapter class names no quest model type (questgenerator.model) beyond the values it only passes
+// through. The list below names what each class may still name; it shrinks as the windows, commands and dialogue
+// move into the core, and never grows. The adapter's Game (HytaleHost) names none.
+// ---------------------------------------------------------------------------------------------------------
+val checkThinAdapter = tasks.register("checkThinAdapter") {
+    group = "verification"
+    description = "Fails if an adapter class names a quest model type it isn't listed as passing through."
+    val sources = fileTree("adapters") { include("*/src/main/java/**/*.java") }
+    inputs.files(sources)
+    doLast {
+        val passThrough = mapOf(
+            // Givers: placed in the world and known by their role (the dialogue's move into the core).
+            "QuestGeneratorPlugin" to setOf("Giver"),
+            "Guide" to setOf("Giver"),
+            "Conversations" to setOf("Giver"),
+            // Commands: /quest and a pack's root (command parsing's move into the core).
+            "QuestCommand" to setOf("Quest", "Step"),
+            "PackCommand" to setOf("Quest"),
+        )
+        val never = setOf("HytaleHost")
+        val named = Regex("""\bquestgenerator\.model\.(\w+|\*)""")
+        val problems = sources.files.sortedBy { it.path }.flatMap { f ->
+            val allowed = if (f.nameWithoutExtension in never) emptySet() else passThrough[f.nameWithoutExtension] ?: emptySet()
+            f.readLines().withIndex().flatMap { (i, l) ->
+                named.findAll(l).map { it.groupValues[1] }.filter { it !in allowed }
+                    .map { " - ${f.relativeTo(projectDir)}:${i + 1}: questgenerator.model.$it" }.toList()
+            }
+        }
+        if (problems.isNotEmpty()) throw GradleException("An adapter class makes quest decisions (it names the quest model; the core's Director should decide):\n" + problems.joinToString("\n"))
+    }
+}
+
 tasks.named("check") {
     dependsOn(subprojects.map { it.tasks.named("check") })
     dependsOn(checkAdapterBoundary)
     dependsOn(checkAdapterIsolation)
+    dependsOn(checkThinAdapter)
 }
+
+// ---- Ready builds, the same block as the ecosystem's other mods: when check passes on a clean tree, the dev jar is
+// copied to playtest/jars/ with its record beside it, and the playtest notes' third line says which. A dirty build, a
+// release build, or a run whose tests failed or didn't run is never ready.
+val readyJar = project(":adapters:hytale").tasks.named<Jar>("jar")
+val readyProjects = allprojects.filter { it.path != ":probe" && !it.name.startsWith("fixture-") }
+val markReady = tasks.register("markReady") {
+    group = "verification"
+    description = "Freezes a clean, tested dev jar in playtest/jars/ and writes ready: <version>."
+    dependsOn(readyJar, buildRecord)
+    onlyIf { !isReleaseBuild }
+    doLast {
+        val testTasks = readyProjects.flatMap { it.tasks.withType<Test>().toList() }
+        val notRun = testTasks.filter { !gradle.taskGraph.hasTask(it) }
+        val why = when {
+            devDirty -> "uncommitted changes"
+            devCommit == null -> "not a git checkout"
+            testTasks.isEmpty() -> "no tests"
+            notRun.isNotEmpty() -> "tests didn't run: " + notRun.joinToString(", ") { it.path }
+            else -> null
+        }
+        if (why != null) { logger.lifecycle("markReady: not ready ($why)"); return@doLast }
+        var passed = 0; var failed = 0
+        for (t in testTasks) {
+            val dir = t.reports.junitXml.outputLocation.get().asFile
+            dir.listFiles { f -> f.name.startsWith("TEST-") && f.name.endsWith(".xml") }?.forEach { f ->
+                val head = Regex("<testsuite [^>]*>").find(f.readText())?.value ?: return@forEach
+                fun attr(n: String) = Regex("""\b$n="(\d+)"""").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                failed += attr("failures") + attr("errors")
+                passed += attr("tests") - attr("failures") - attr("errors") - attr("skipped")
+            }
+        }
+        if (failed > 0 || passed == 0) { logger.lifecycle("markReady: not ready ($passed passed, $failed failed)"); return@doLast }
+        val record = buildRecordText("{\"passed\": $passed, \"failed\": 0}")
+        val jar = readyJar.get().archiveFile.get().asFile
+        val jarsDir = file("playtest/jars").apply { mkdirs() }
+        val frozen = File(jarsDir, jar.name)
+        java.util.zip.ZipFile(jar).use { zin ->
+            java.util.zip.ZipOutputStream(frozen.outputStream()).use { zout ->
+                for (e in zin.entries()) {
+                    zout.putNextEntry(java.util.zip.ZipEntry(e.name).apply { time = e.time })
+                    if (e.name == "build.json") zout.write(record.toByteArray()) else zin.getInputStream(e).use { it.copyTo(zout) }
+                    zout.closeEntry()
+                }
+            }
+        }
+        File(jarsDir, jar.name + ".json").writeText(record)
+        val playtest = file(playtestNotes)
+        if (playtest.isFile) {
+            val lines = playtest.readLines().toMutableList()
+            val line = "ready: $version"
+            if (lines.size >= 3 && lines[2].startsWith("ready:")) lines[2] = line else lines.add(minOf(2, lines.size), line)
+            playtest.writeText(lines.joinToString("\n") + "\n")
+        }
+        logger.lifecycle("markReady: $version is ready ($passed tests passed): playtest/jars/${jar.name}")
+    }
+}
+tasks.named("check") { finalizedBy(markReady) }
+gradle.projectsEvaluated {
+    markReady.configure {
+        mustRunAfter(readyProjects.flatMap { it.tasks.withType<Test>().toList() })
+        mustRunAfter(subprojects.mapNotNull { it.tasks.findByName("check") })
+    }
+}
+// ---- end of the ready builds block
 
 // ---------------------------------------------------------------------------------------------------------
 // The published set: what goes out on the mod sites and into the public repository (MOD-FOLDER-STANDARD.md,
 // "Public repositories"). Everything else here (the design, messages, tools and their scripts, tests, fixtures,
 // playtest plans, the hand-over bundle, the store-page kit) stays private.
 // ---------------------------------------------------------------------------------------------------------
-val publishedRoots = listOf("core/src/main", "adapters/hytale/src/main", "gradle")
+val publishedRoots = listOf("core/src/main", "adapters/hytale/src/main", "gradle", "docs/examples")
 val publishedFiles = listOf("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
     "core/build.gradle.kts", "adapters/hytale/build.gradle.kts", "LICENSE", "README.md", "CHANGELOG.md", ".gitattributes",
-    "docs/quest-format.schema.json")
+    "docs/quest-format.schema.json", "docs/quest-format.md", "docs/AUTHORING.md", "docs/template-format.md")
 /** Not published although under a published root: the playtest plans ship only in dev builds. */
 val unpublished = listOf("adapters/hytale/src/main/resources/playtest/")
 
@@ -152,9 +286,9 @@ tasks.register<Sync>("exportPublic") {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// release: `gradlew --no-daemon release` runs the build again as version <releaseVersion> (no -dev), runs check on
+// release: `gradlew --no-daemon release` runs the build again as version <releaseVersion> (no +dev), runs check on
 // it, verifies the jar, and copies the upload files into release/<version>/: the jar (CurseForge) and a zip with
-// the jar, README.md, LICENSE and CHANGELOG.md (Nexus). The normal build stays <releaseVersion>-dev.
+// the jar, README.md, LICENSE and CHANGELOG.md (Nexus). The normal build stays <releaseVersion>+dev.<n>.
 // CHANGES.md and release.json are written by the Code session with the candidate.
 // ---------------------------------------------------------------------------------------------------------
 tasks.register<GradleBuild>("release") {
@@ -176,13 +310,13 @@ val checkReleaseJar = tasks.register("checkReleaseJar") {
     val jarFile = hytaleJar.flatMap { it.archiveFile }
     val expected = version.toString()
     doLast {
-        if (expected.endsWith("-dev")) throw GradleException("checkReleaseJar runs only in a release build (gradlew release)")
+        if (!isReleaseBuild) throw GradleException("checkReleaseJar runs only in a release build (gradlew release)")
         java.util.zip.ZipFile(jarFile.get().asFile).use { zf ->
             val names = zf.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toList()
             for (n in listOf("LICENSE", "manifest.json", "questgenerator/hytale/QuestGeneratorPlugin.class")) {
                 if (n !in names) throw GradleException("The release jar has no $n")
             }
-            val extra = names.filter { it.startsWith("playtest/") }
+            val extra = names.filter { it.startsWith("playtest/") || it == "build.json" }
             if (extra.isNotEmpty()) throw GradleException("The release jar has development files:\n" + extra.joinToString("\n") { " - $it" })
             val manifest = zf.getInputStream(zf.getEntry("manifest.json")).readBytes().toString(Charsets.UTF_8)
             if (!Regex(""""Version"\s*:\s*"${Regex.escape(expected)}"""").containsMatchIn(manifest)) {

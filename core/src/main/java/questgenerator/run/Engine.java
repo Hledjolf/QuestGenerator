@@ -180,8 +180,15 @@ public final class Engine {
             if (h != null) hashes.put(q.fullId(), h);
             Map<String, Binding> b = content.bindings().get(q.id());
             if (b != null && b.get(game) != null) bindings.put(q.fullId(), b.get(game));
+            changed(q);
         }
         talks.add(content.mod(), content.givers(), content.dialogues());
+    }
+
+    /** A loaded quest's title key, or null when it isn't loaded. */
+    public String titleKey(String fullId) {
+        Quest q = quests.get(fullId);
+        return q == null ? null : q.title();
     }
 
     public Quest quest(String fullId) {
@@ -238,6 +245,8 @@ public final class Engine {
         endedAt.remove(fullId);
         playerQuestFacts.keySet().removeIf(k -> k.startsWith(fullId + "#"));
         waiting.keySet().removeIf(k -> k.startsWith(fullId + "|"));
+        lastSteps.remove(fullId);
+        standings = standings.without(fullId);
     }
 
     private Instance start(String fullId, String player, boolean byOccasion, String mode, String entry, boolean test) {
@@ -253,6 +262,8 @@ public final class Engine {
             }
             return null;
         }
+        if (q.retired() && !test) throw new IllegalArgumentException(fullId + " is retired: it can't be started any more");
+        if (!test && !missingPartners(q).isEmpty()) throw new IllegalArgumentException("it needs " + String.join(", ", missingPartners(q)) + ", which this server doesn't have");
         if (mode != null && (q.modes() == null || !q.modes().has(mode))) throw new IllegalArgumentException("quest " + fullId + " has no mode " + mode);
         if (q.modes() != null) {
             // A mode's requires (3.7, 2026-11-14): an unavailable mode can't start; the default falls back on the first available.
@@ -274,6 +285,7 @@ public final class Engine {
             for (String p : host.online()) in.join(p);
         }
         if (!test) history.computeIfAbsent(fullId, k -> new HashMap<>()).put(in.owner.key(), Instance.State.RUNNING);
+        changed(in);
         host.log(in, (test ? "test started" : "started") + (player == null ? "" : " for " + player) + (in.mode == null ? "" : ", mode " + in.mode)
                 + ", seed " + Long.toHexString(seed));
         host.started(in);
@@ -297,7 +309,8 @@ public final class Engine {
     Instance runningFor(Quest q, String player) {
         Owner want = q.isShared() ? Owner.SERVER : player == null ? null : Owner.of(q, player);
         for (Instance in : running) {
-            if (in.quest == q && (want == null || want.equals(in.owner))) return in;
+            // By id, not by definition: a quest read again under the same id is still the same quest.
+            if (in.quest.fullId().equals(q.fullId()) && (want == null || want.equals(in.owner))) return in;
         }
         return null;
     }
@@ -316,7 +329,7 @@ public final class Engine {
      */
     private void autoStart(String player) {
         for (Quest q : List.copyOf(quests.values())) {
-            if (q.isShared() || q.availability().occasion() != null || !q.availability().startsBy("auto")) continue;
+            if (q.retired() || q.isShared() || q.availability().occasion() != null || !q.availability().startsBy("auto")) continue;
             if (!dormant(q.fullId()).isEmpty()) continue;
             if (state(q.fullId(), player) != null) continue;
             Instance probe = probe(q, player);
@@ -350,6 +363,10 @@ public final class Engine {
     public void event(Event e) {
         for (Instance in : List.copyOf(running)) {
             in.event(e);
+            // Where a player stands also says when they've left an area (7.2, leave).
+            if ("reach".equals(e.type()) && e.player() != null) {
+                for (Event left : in.leaving(e)) in.event(left);
+            }
             in.update();
         }
         if (e.player() == null) return;
@@ -358,7 +375,7 @@ public final class Engine {
             for (Quest.Entry en : q.availability().entries()) {
                 if (!"trigger".equals(en.start()) || en.on() == null || !en.on().type().equals(e.type())) continue;
                 Instance current = runningFor(q, e.player());
-                if (current != null && current.entered().contains(en.id())) continue;
+                if (current != null ? current.entered().contains(en.id()) : q.retired()) continue;
                 if (current == null && state(q.fullId(), e.player()) != null && "once".equals(q.availability().repeat())) continue;
                 Instance probe = probe(q, e.player());
                 if (probe.eval(q.availability().requires(), e.player()) != Tri.TRUE || probe.eval(en.requires(), e.player()) != Tri.TRUE) continue;
@@ -402,6 +419,7 @@ public final class Engine {
     /** A quest spawn left the world some other way (despawned, destroyed). */
     public void spawnGone(String ref) {
         for (Instance in : List.copyOf(running)) {
+            in.forget(Roles.prefix(ref)); // dead or gone: no role to give back
             if (in.ownsSpawn(ref)) {
                 in.spawnGone(ref);
                 in.update();
@@ -539,7 +557,7 @@ public final class Engine {
         if (occasions == null) return;
         for (Quest q : List.copyOf(quests.values())) {
             String o = q.availability().occasion();
-            if (o == null || !q.availability().startsBy("auto")) continue;
+            if (o == null || q.retired() || !q.availability().startsBy("auto")) continue;
             if (!dormant(q.fullId()).isEmpty() || !host.questOn(q)) continue;
             if (q.isShared()) {
                 if (occasionActive(o, null) == Tri.TRUE) occasionStart(q, null, occurrence(o, null));
@@ -610,6 +628,7 @@ public final class Engine {
     public String unavailable(String fullId, String player) {
         Quest q = quests.get(fullId);
         if (q == null || q.isShared()) return "questgenerator.talk.not_offered";
+        if (q.retired()) return "questgenerator.talk.retired";
         if (!dormant(fullId).isEmpty()) return "questgenerator.talk.dormant";
         if (!host.questOn(q)) return "questgenerator.talk.switched_off";
         if (runningFor(q, player) != null) return "questgenerator.talk.running";
@@ -671,8 +690,27 @@ public final class Engine {
      */
     boolean available(Quest q, String player) {
         if (!q.isShared()) return player != null && unavailable(q.fullId(), player) == null;
+        if (q.retired()) return false;
         if (!dormant(q.fullId()).isEmpty() || !host.questOn(q) || runningFor(q, null) != null) return false;
         return probe(q, null).eval(q.availability().requires(), null) == Tri.TRUE;
+    }
+
+    /** The partner mods of an {@code integration} showcase quest (3.8) that aren't installed, by id. */
+    List<String> missingPartners(Quest q) {
+        List<String> out = new ArrayList<>();
+        if (q.showcase() == null) return out;
+        for (String mod : q.showcase().with()) {
+            if (host.installed(mod) == Tri.FALSE) out.add(mod);
+        }
+        return out;
+    }
+
+    /** The mods a quest can't run without that aren't here, by name ("Needs KnowItAll"); empty when none is missing. */
+    List<String> needs(Quest q) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (String mod : missingPartners(q)) out.add(Starts.modName(mod));
+        out.addAll(questgenerator.check.Dormancy.needs(q, host.engines()));
+        return List.copyOf(out);
     }
 
     /** Why a quest is dormant here (section 12): empty when it can run. */
@@ -682,6 +720,7 @@ public final class Engine {
         Map<String, Binding> b = new HashMap<>();
         if (bindings.get(fullId) != null) b.put(game, bindings.get(fullId));
         List<String> out = new ArrayList<>(questgenerator.check.Dormancy.reasons(q, b.isEmpty() && q.things().isEmpty() ? Map.of() : b, game, host.engines()));
+        for (String mod : missingPartners(q)) out.add("needs " + Starts.modName(mod) + ", which isn't installed");
         for (Map.Entry<String, questgenerator.model.Node> a : q.aliases().entrySet()) {
             questgenerator.model.Node n = a.getValue();
             String p = n.text("place");
@@ -739,7 +778,8 @@ public final class Engine {
     public List<Quest> offered(String player) {
         List<Quest> out = new ArrayList<>();
         for (Quest q : quests.values()) {
-            if (!q.availability().startsBy("offer") || q.silent()) continue;
+            // A showcase quest is listed in the Showcase tab, never here (3.8); a retired one nowhere (3.9).
+            if (!q.availability().startsBy("offer") || q.silent() || q.retired() || q.showcase() != null) continue;
             if (q.isShared()) {
                 Instance in = runningFor(q, null);
                 if (in != null && !in.test && !in.participants().contains(player) && dormant(q.fullId()).isEmpty() && host.questOn(q)) out.add(q);
@@ -759,6 +799,7 @@ public final class Engine {
     public String accept(String fullId, String player, String mode) {
         Quest q = quests.get(fullId);
         if (q == null || !q.availability().startsBy("offer")) return "questgenerator.talk.not_offered";
+        if (q.retired()) return "questgenerator.talk.retired";
         if (q.isShared()) {
             Instance in = runningFor(q, null);
             if (in == null || in.test) return "questgenerator.talk.not_offered";
@@ -901,6 +942,17 @@ public final class Engine {
         Map<String, Object> ends = new java.util.TreeMap<>();
         endedAt.forEach((q, byPlayer) -> ends.put(q, new java.util.TreeMap<>(byPlayer)));
         m.put("endedAt", ends);
+        Map<String, Object> last = new java.util.TreeMap<>();
+        lastSteps.forEach((q, byPlayer) -> {
+            Map<String, Object> p = new java.util.TreeMap<>();
+            byPlayer.forEach((k, st) -> {
+                Map<String, Object> one = new java.util.TreeMap<>();
+                st.forEach((s, v) -> one.put(s, v.name()));
+                p.put(k, one);
+            });
+            last.put(q, p);
+        });
+        m.put("lastSteps", last);
         Map<String, Object> cd = new java.util.TreeMap<>();
         long now = host.now();
         talks.cooldowns.forEach((k, v) -> {
@@ -979,6 +1031,18 @@ public final class Engine {
                 Map<String, Long> into = endedAt.computeIfAbsent(String.valueOf(e.getKey()), k -> new HashMap<>());
                 for (Map.Entry<?, ?> p : byPlayer.entrySet()) {
                     if (p.getValue() instanceof Long l) into.put(String.valueOf(p.getKey()), l);
+                }
+            }
+        }
+        if (m.get("lastSteps") instanceof Map<?, ?> last) {
+            for (Map.Entry<?, ?> e : last.entrySet()) {
+                if (!(e.getValue() instanceof Map<?, ?> byPlayer)) continue;
+                Map<String, Map<String, Instance.StepState>> into = lastSteps.computeIfAbsent(String.valueOf(e.getKey()), k -> new HashMap<>());
+                for (Map.Entry<?, ?> p : byPlayer.entrySet()) {
+                    if (!(p.getValue() instanceof Map<?, ?> st)) continue;
+                    Map<String, Instance.StepState> one = new HashMap<>();
+                    st.forEach((s, v) -> one.put(String.valueOf(s), Instance.StepState.valueOf(String.valueOf(v))));
+                    into.put(String.valueOf(p.getKey()), Map.copyOf(one));
                 }
             }
         }
@@ -1063,7 +1127,11 @@ public final class Engine {
                 }
                 for (String n : mine) notes.add(label + ": " + n);
                 if (silent) silentEnded.put(full + "|" + in.starter, in);
-                else if (in.running()) {
+                else if (in.running() && runningFor(q, in.owner.player()) != null) {
+                    // One live run per player per quest: one held since an earlier start, while they began another.
+                    onHold.add(im);
+                    notes.add(label + ": they're already on this quest (#" + runningFor(q, in.owner.player()).id + "); kept on hold, unchanged");
+                } else if (in.running()) {
                     running.add(in);
                     in.askAgain();
                 }
@@ -1101,6 +1169,7 @@ public final class Engine {
             }
         }
         nextId = Math.max(nextId, Math.max(maxId + 1, m.get("nextId") instanceof Long n ? n : 1));
+        for (Quest q : quests.values()) changed(q);
         return notes;
     }
 
@@ -1119,7 +1188,10 @@ public final class Engine {
     void ended(Instance in) {
         running.remove(in);
         host.ended(in);
-        if (in.test) return;
+        if (in.test) {
+            questNews(in);
+            return;
+        }
         endedAt.computeIfAbsent(in.quest.fullId(), k -> new HashMap<>()).put(in.owner.key(), host.now());
         if (in.quest.silent()) silentEnded.put(in.quest.fullId() + "|" + in.starter, in);
         history.computeIfAbsent(in.quest.fullId(), k -> new HashMap<>()).put(in.owner.key(), in.state());
@@ -1130,6 +1202,7 @@ public final class Engine {
             history.get(in.quest.fullId()).put(p, in.state());
             endedAt.get(in.quest.fullId()).put(p, host.now());
         }
+        keepLastSteps(in);
         for (String f : in.quest.exports()) {
             Quest.Fact fact = in.quest.facts().get(f);
             Map<String, Map<String, Object>> byPlayer = exported.computeIfAbsent(in.quest.fullId(), k -> new HashMap<>());
@@ -1139,6 +1212,103 @@ public final class Engine {
                 byPlayer.computeIfAbsent("", k -> new HashMap<>()).put(f, in.fact(f, null));
             }
         }
+        changed(in);
+        questNews(in);
+    }
+
+    // ---- what other mods hear and ask ----------------------------------------------------------------------------
+
+    /** The step states each player's last finished run of a quest ended with: quest full id, player, step. */
+    private final Map<String, Map<String, Map<String, Instance.StepState>>> lastSteps = new HashMap<>();
+
+    private void keepLastSteps(Instance in) {
+        Map<String, Instance.StepState> st = new HashMap<>();
+        for (questgenerator.model.Step s : in.quest.steps()) {
+            Instance.StepState v = in.step(s.id());
+            // The terminal step a finished quest ended on is over too.
+            if (v == Instance.StepState.ACTIVE) v = in.state() == Instance.State.COMPLETE ? Instance.StepState.COMPLETE : Instance.StepState.FAILED;
+            if (v != Instance.StepState.INACTIVE) st.put(s.id(), v);
+        }
+        Map<String, Map<String, Instance.StepState>> byPlayer = lastSteps.computeIfAbsent(in.quest.fullId(), k -> new HashMap<>());
+        byPlayer.put(in.owner.key(), Map.copyOf(st));
+        for (String p : in.participants()) byPlayer.put(p, Map.copyOf(st));
+    }
+
+    private volatile Standings standings = Standings.NONE;
+
+    /** Where every player stands in every loaded quest: an immutable picture, so any thread may read it. */
+    public Standings standings() {
+        return standings;
+    }
+
+    /** An instance's state, steps or participants changed: the picture other mods read is drawn again for its quest. */
+    void changed(Instance in) {
+        if (in.id != 0 && !in.test && quests.get(in.quest.fullId()) == in.quest) changed(in.quest);
+    }
+
+    private void changed(Quest q) {
+        String full = q.fullId();
+        Map<String, Standings.Standing> m = new HashMap<>();
+        Map<String, Map<String, Instance.StepState>> steps = lastSteps.getOrDefault(full, Map.of());
+        history.getOrDefault(full, Map.of()).forEach((p, st) -> m.put(p, new Standings.Standing(st, steps.getOrDefault(p, Map.of()))));
+        if (q.silent()) {
+            // Records from before the last steps were kept: the ended instances are.
+            for (Instance in : silentEnded.values()) {
+                if (in.quest == q && in.starter != null && !steps.containsKey(in.starter)) m.put(in.starter, Standings.Standing.of(in));
+            }
+        }
+        for (Instance in : running) {
+            if (in.quest != q || in.test) continue;
+            Standings.Standing now = Standings.Standing.of(in);
+            m.put(in.owner.key(), now);
+            for (String p : in.participants()) m.put(p, now);
+        }
+        standings = standings.with(full, q.isShared() ? Owner.SERVER.key() : null, m);
+    }
+
+    /**
+     * Whether a quest is {@code available} to a player now ({@code questgenerator.quest}). On the engine's thread
+     * only: it checks the quest's {@code requires}. A quest that isn't loaded is FALSE.
+     */
+    public Tri availableTo(String fullId, String player) {
+        Quest q = quests.get(fullId);
+        return Tri.of(q != null && available(q, player));
+    }
+
+    void stepNews(Instance in, String step, boolean complete, List<String> players) {
+        if (in.id == 0 || in.quest.silent()) return;
+        for (String p : players) {
+            Map<String, Object> m = payload(in, p);
+            m.put("step", step);
+            host.news(new Host.News(complete ? Host.News.STEP_COMPLETED : Host.News.STEP_FAILED, p, m));
+        }
+    }
+
+    private void questNews(Instance in) {
+        if (in.id == 0 || in.quest.silent()) return;
+        boolean complete = in.state() == Instance.State.COMPLETE;
+        java.util.Set<String> credited = new java.util.LinkedHashSet<>();
+        if (in.starter != null) credited.add(in.starter);
+        credited.addAll(in.participants());
+        for (String p : credited) {
+            Map<String, Object> m = payload(in, p);
+            if (!complete && in.failedWhy() != null) m.put("reason", in.failedWhy());
+            host.news(new Host.News(complete ? Host.News.QUEST_COMPLETED : Host.News.QUEST_FAILED, p, m));
+        }
+    }
+
+    private static Map<String, Object> payload(Instance in, String player) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("player", player);
+        m.put("quest", in.quest.fullId());
+        m.put("instance", in.id);
+        if (in.mode != null) m.put("mode", in.mode);
+        if (in.quest.showcase() != null) {
+            m.put("showcase", in.quest.showcase().kind());
+            if (!in.quest.showcase().with().isEmpty()) m.put("with", in.quest.showcase().with());
+        }
+        if (in.test) m.put("test", true);
+        return m;
     }
 
     /** The state of a quest for a player (or, for a shared quest, the server); null: never started. */
@@ -1179,6 +1349,8 @@ public final class Engine {
         Map<String, List<double[]>> rp = reachedPlaces.get(fullId);
         if (rp != null) rp.remove(key);
         if (silentEnded.remove(fullId + "|" + (q.isShared() ? null : player)) != null) any = true;
+        if (q.isShared()) lastSteps.remove(fullId);
+        else if (lastSteps.containsKey(fullId)) lastSteps.get(fullId).remove(player);
         waiting.remove(fullId + "|" + player);
         for (Map.Entry<String, Map<String, Object>> pq : playerQuestFacts.entrySet()) {
             if (!pq.getKey().startsWith(fullId + "#")) continue;
@@ -1195,6 +1367,7 @@ public final class Engine {
             List<JournalLine> lines = journals.get(player);
             if (lines != null) lines.removeIf(j -> j.quest().equals(fullId));
         }
+        changed(q);
         if (any) host.log(null, fullId + ": reset" + (q.isShared() ? "" : " for " + player));
         return any;
     }

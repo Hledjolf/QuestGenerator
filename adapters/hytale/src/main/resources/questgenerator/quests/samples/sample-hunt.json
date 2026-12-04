@@ -1,11 +1,15 @@
 {
   "format": "questgenerator.quests",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "kind": "quest",
   "id": "sample-hunt",
   "type": "side",
   "title": "questgenerator.sample.3.title",
   "summary": "questgenerator.sample.3.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 3
+  },
   "zone": 1,
   "band": "errand",
   "scope": {

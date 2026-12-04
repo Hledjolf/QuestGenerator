@@ -1,11 +1,15 @@
 {
   "format": "questgenerator.quests",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "kind": "quest",
   "id": "sample-noticing",
   "type": "side",
   "title": "questgenerator.sample.9.title",
   "summary": "questgenerator.sample.9.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 8
+  },
   "zone": 1,
   "band": "errand",
   "scope": {
@@ -46,7 +50,8 @@
               "do": "message",
               "line": "questgenerator.sample.9.remembered"
             }
-          ]
+          ],
+          "hint": "questgenerator.sample.9.remember.hint"
         },
         {
           "id": "now",
@@ -54,7 +59,8 @@
             "type": "use",
             "block": "bench"
           },
-          "show": "questgenerator.sample.9.now.show"
+          "show": "questgenerator.sample.9.now.show",
+          "hint": "questgenerator.sample.9.now.hint"
         }
       ]
     },

@@ -1,11 +1,15 @@
 {
   "format": "questgenerator.quests",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "kind": "quest",
   "id": "sample-talk-and-choose",
   "type": "side",
   "title": "questgenerator.sample.7.title",
   "summary": "questgenerator.sample.7.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 6
+  },
   "zone": 1,
   "band": "errand",
   "scope": {
@@ -104,7 +108,8 @@
               "do": "message",
               "line": "questgenerator.sample.7.went_left"
             }
-          ]
+          ],
+          "hint": "questgenerator.sample.7.choose.left.hint"
         },
         {
           "id": "right",
@@ -118,7 +123,8 @@
               "do": "message",
               "line": "questgenerator.sample.7.went_right"
             }
-          ]
+          ],
+          "hint": "questgenerator.sample.7.choose.right.hint"
         }
       ]
     },

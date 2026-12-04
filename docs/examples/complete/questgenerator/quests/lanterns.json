@@ -1,0 +1,103 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "lanterns",
+  "type": "side",
+  "title": "lanterns.title",
+  "summary": "lanterns.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": { "progress": "personal" },
+  "availability": { "start": "offer", "repeat": "always" },
+  "engines": [ "rewards" ],
+  "things": {
+    "kweebec": { "kind": "npc" },
+    "logs": { "kind": "items" },
+    "torch": { "kind": "item" },
+    "torch_block": { "kind": "block" }
+  },
+  "aliases": {
+    "me": { "kind": "location", "anchor": "player" },
+    "villager": {
+      "kind": "npc", "thing": "kweebec", "fill": "nearest", "at": "me",
+      "refill": "pick-another", "within": 48
+    }
+  },
+  "steps": [
+    {
+      "id": "ask",
+      "journal": "lanterns.ask",
+      "requires": { "type": "filled", "alias": "villager" },
+      "objectives": [
+        { "type": "use", "target": "villager", "show": "lanterns.ask.show", "hint": "lanterns.ask.hint" }
+      ]
+    },
+    {
+      "id": "gather",
+      "journal": "lanterns.gather",
+      "requires": {
+        "type": "any",
+        "of": [
+          { "type": "step", "step": "ask", "is": "complete" },
+          { "type": "not", "of": { "type": "filled", "alias": "villager" } }
+        ]
+      },
+      "objectives": [
+        { "type": "collect", "thing": "logs", "count": 5, "show": "lanterns.gather.show", "hint": "lanterns.gather.hint" }
+      ]
+    },
+    {
+      "id": "craft",
+      "journal": "lanterns.craft",
+      "requires": { "type": "step", "step": "gather", "is": "complete" },
+      "objectives": [
+        { "type": "craft", "thing": "torch", "count": 4, "show": "lanterns.craft.show", "hint": "lanterns.craft.hint" }
+      ]
+    },
+    {
+      "id": "light",
+      "journal": "lanterns.light",
+      "requires": { "type": "step", "step": "craft", "is": "complete" },
+      "objectives": [
+        { "type": "place", "block": "torch_block", "count": 3, "show": "lanterns.light.show" }
+      ]
+    },
+    {
+      "id": "which",
+      "journal": "lanterns.which",
+      "requires": { "type": "step", "step": "light", "is": "complete" },
+      "choices": [
+        {
+          "id": "keep",
+          "on": { "type": "speak", "phrase": "lanterns.which.keep.word" },
+          "show": "lanterns.which.keep",
+          "actions": [ { "do": "message", "line": "lanterns.which.kept" } ]
+        },
+        {
+          "id": "share",
+          "on": { "type": "speak", "phrase": "lanterns.which.share.word" },
+          "show": "lanterns.which.share",
+          "actions": [ { "do": "message", "line": "lanterns.which.shared" } ]
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": { "type": "step", "step": "which", "is": "complete" },
+      "on_start": [ { "do": "message", "line": "lanterns.done" } ],
+      "rewards": [ { "kit": "lantern-thanks", "to": "all", "reason": "lanterns.reward" } ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "kweebec": { "match": [ { "tag": "hytale:group=Kweebec" } ] },
+        "logs": { "match": [ { "tag": "hytale:Type=Trunk" } ] },
+        "torch": { "item": "Furniture_Crude_Torch" },
+        "torch_block": { "block": "Furniture_Crude_Torch" }
+      }
+    }
+  }
+}

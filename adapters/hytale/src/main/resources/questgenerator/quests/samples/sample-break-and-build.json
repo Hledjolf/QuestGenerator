@@ -1,11 +1,15 @@
 {
   "format": "questgenerator.quests",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "kind": "quest",
   "id": "sample-break-and-build",
   "type": "side",
   "title": "questgenerator.sample.2.title",
   "summary": "questgenerator.sample.2.summary",
+  "showcase": {
+    "kind": "first",
+    "order": 2
+  },
   "zone": 1,
   "band": "errand",
   "scope": {
@@ -70,7 +74,8 @@
         {
           "type": "use",
           "block": "bench",
-          "show": "questgenerator.sample.2.use.show"
+          "show": "questgenerator.sample.2.use.show",
+          "hint": "questgenerator.sample.2.use.hint"
         }
       ]
     },
