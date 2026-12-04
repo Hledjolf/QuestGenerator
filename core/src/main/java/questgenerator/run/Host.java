@@ -1,0 +1,193 @@
+package questgenerator.run;
+
+import java.util.List;
+import questgenerator.model.Condition;
+import questgenerator.model.Node;
+import questgenerator.model.Quest;
+import questgenerator.model.Step;
+
+/**
+ * What the game adapter does for the runtime. The core decides what happens; the host does it in the world and
+ * reports back through {@link Engine}'s signal methods.
+ */
+public interface Host {
+
+    /** Real time, in seconds. */
+    long now();
+
+    /** In-game time, in game seconds, for {@code game:} durations. */
+    default long gameNow() {
+        return now();
+    }
+
+    /**
+     * An instance is about to start (before its setup runs): fill its aliases now ({@link Instance#fillAlias}),
+     * the ones it can. Not called for a restored instance, whose aliases were saved.
+     */
+    default void starting(Instance in) {}
+
+    /** The players online, by id. */
+    List<String> online();
+
+    /** A shared or namespaced condition (CommandDeck's library), about {@code subject} (null: the server). */
+    default Tri condition(Condition c, String subject) {
+        return Tri.UNKNOWN;
+    }
+
+    /**
+     * How many nodes a filled route alias has (6.4), so each can be reached and shown on its own ({@code <route>.0}
+     * is the first, for {@link #near} and {@link #position}); 0 when it isn't known yet.
+     */
+    default int routeNodes(Instance in, String route) {
+        return 0;
+    }
+
+    /** Whether a mod is loaded on this server (11.2, {@code installed}); UNKNOWN if the host can't tell. */
+    default Tri installed(String mod) {
+        return Tri.UNKNOWN;
+    }
+
+    /** How many of a thing a player holds; -1 if it can't tell. */
+    default long held(Instance in, String player, String thing) {
+        return -1;
+    }
+
+    /** The one game item id a thing is bound to, or null when it's a set or unknown. */
+    default String itemOf(Instance in, String thing) {
+        return null;
+    }
+
+    /** Whether a game id (a block, item or NPC role) is one of the quest's thing, by its binding (ids and tags). */
+    default boolean thingMatches(Instance in, String thing, String gameId) {
+        return false;
+    }
+
+    /** Where an alias is now ({@code x, y, z}), or null when it isn't filled or the host can't tell. */
+    default double[] position(Instance in, String alias) {
+        return null;
+    }
+
+    /**
+     * A {@code location} alias's value for a position in the player's world (what {@link Instance#fillAlias} takes),
+     * or null when the host can't make one. Used by {@code as} on a {@code place} objective.
+     */
+    default String placeOf(String player, double[] pos) {
+        return null;
+    }
+
+    /** Where a player is now ({@code x, y, z}), or null when they're offline or the host can't tell. */
+    default double[] playerPosition(String player) {
+        return null;
+    }
+
+    /** Whether a position is within {@code within} blocks of an alias (a location, an NPC, or a route node). */
+    default Tri near(Instance in, String alias, double[] pos, long within) {
+        return Tri.UNKNOWN;
+    }
+
+    /** Whether a position is inside an {@code area} alias. */
+    default Tri inArea(Instance in, String area, double[] pos) {
+        return Tri.UNKNOWN;
+    }
+
+    /**
+     * The texts a phrase key stands for, for {@code speak} and dialogue keywords: in the player's language and in
+     * the content mod's default language. By default, the key itself.
+     */
+    default List<String> phrases(Instance in, String player, String textKey) {
+        return List.of(textKey);
+    }
+
+    /** A text key in a player's language (null: the server's); by default the key itself. */
+    default String text(String player, String textKey) {
+        return textKey;
+    }
+
+    /** Whether hints are shown to this player (1.6, {@code QuestHints}); by default, yes. */
+    default boolean hintsOn(String player) {
+        return true;
+    }
+
+    /** The engines installed (section 12, dormancy): {@code rewards}, {@code effects}, {@code places}. */
+    default java.util.Set<String> engines() {
+        return java.util.Set.of("rewards", "effects");
+    }
+
+    /** Whether an operator has this quest switched on; by default, yes. */
+    default boolean questOn(Quest q) {
+        return true;
+    }
+
+    /** A journal line for a player's quest history (a step's or option's {@code journal}). */
+    default void journal(Instance in, String player, String textKey) {}
+
+    /** Whether an optional alias could be filled (Hal's Mapper found it); by default, if it has been. */
+    default boolean filled(Instance in, String alias) {
+        return in.alias(alias) != null;
+    }
+
+    /**
+     * The {@code filled} condition: TRUE once the alias has a value, FALSE when it can't get one, UNKNOWN while
+     * the host is still looking (Hal's Mapper answers later, `halsmapper.places` 1.2), so a step that waits on
+     * "not found" doesn't start before the search is over.
+     */
+    default Tri fillState(Instance in, String alias) {
+        return Tri.of(filled(in, alias));
+    }
+
+    /**
+     * Asks again for an alias a waiting step names, on a restored instance (the search under way when the server
+     * stopped is gone). By default nothing: the host fills what it can when an instance starts.
+     */
+    default void refill(Instance in, String alias) {}
+
+    /**
+     * The line (a text key) to tell players when a required search gave up, if the host knows why (Hal's Mapper's
+     * {@code notMappedYet}: explore and try again); null for the general {@link Instance#GAVE_UP_LINE}.
+     */
+    default String gaveUpLine(Instance in, String alias) {
+        return null;
+    }
+
+    /**
+     * Carries out an action the core doesn't do itself (everything but {@code set}, {@code add},
+     * {@code end_quest}, {@code choose}, {@code close} and {@code start_quest}), after its {@code if} held. A
+     * {@code spawn_items} or {@code spawn_npcs} reports each spawn with {@link Instance#recordSpawn}.
+     */
+    void act(Action a);
+
+    /** Gives a reward's kit to these players, through Generous Operator. */
+    void reward(Instance in, Step.Reward reward, List<String> players);
+
+    /** A line for {@code quests.log}. */
+    default void log(Instance in, String line) {}
+
+    /** A test instance's reward, not given ("Try it", constructor.md section 6): the host may tell the author. */
+    default void wouldReward(Instance in, Step.Reward r, List<String> players) {}
+
+    /** An instance has ended and its cleanup has run (blocks it placed can be put back now). */
+    default void ended(Instance in) {}
+
+    /**
+     * An instance has just started, before its setup runs: QuestGenerator's "New Quest" banner (release-1.0.md,
+     * "Banners"). Silent quests, tests and {@code banners} other than {@code all} are the host's to skip.
+     */
+    default void started(Instance in) {}
+
+    /**
+     * A step stopped being active (completed, failed, or cut short by the quest's end): what was applied for it
+     * alone ({@code apply_effect} with {@code ends_with_step}) comes off.
+     */
+    default void stepEnded(Instance in, String step) {}
+
+    /**
+     * One action to carry out.
+     *
+     * @param player the player it's for ({@code to: player}), or null when it's for no one player
+     * @param to     the players it's for, after {@code to} and {@code who}
+     * @param self   in {@code on_each} and {@code on_pickup}: the spawn involved
+     * @param count  for {@code spawn_items} and {@code spawn_npcs}: the rolled count
+     * @param step   the step it belongs to, or null for setup and cleanup
+     */
+    record Action(Instance instance, Node action, String player, List<String> to, String self, long count, String step) {}
+}
