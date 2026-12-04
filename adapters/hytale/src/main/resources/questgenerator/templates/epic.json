@@ -1,0 +1,22 @@
+{
+  "format": "questgenerator.templates", "format_version": "1.0", "kind": "template",
+  "id": "epic",
+  "title": "questgenerator.constructor.template.epic",
+  "summary": "questgenerator.constructor.template.epic.summary",
+  "draft": {
+    "scope": "personal", "repeat": "once", "gate": "none", "zone": 1, "band": "errand", "time_limit": 0,
+    "steps": []
+  },
+  "defaults": {
+    "goto":     { "place": { "from": "start", "offset": [16, 0, 0] }, "within": 4 },
+    "route":    { "from": { "from": "start" }, "to": { "from": "site", "site": { "kind": "chamber" } }, "checkpoints": true },
+    "find":     { "item": "Food_Egg", "count": 8, "area": { "centre": { "from": "start" }, "radius": 24 } },
+    "gather":   { "item": "Rock_Stone_Cobble", "count": 10 },
+    "hand_in":  { "item": "Rock_Stone_Cobble", "count": 10, "npc": "Bunny", "place": { "from": "start", "offset": [3, 0, 0] } },
+    "talk":     { "npc": "Bunny", "place": { "from": "start", "offset": [3, 0, 0] } },
+    "use":      { "block": "Bench_WorkBench", "place": { "from": "start" }, "within": 8 },
+    "defeat":   { "npc": "Rabbit", "count": 3 },
+    "treasure": { "place": { "from": "start", "offset": [24, 0, 16] }, "hidden": "buried", "chest": "Furniture_Crude_Chest_Small" },
+    "wait":     { "seconds": 30 }
+  }
+}

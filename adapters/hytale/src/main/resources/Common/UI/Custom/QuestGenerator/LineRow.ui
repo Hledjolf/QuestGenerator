@@ -1,0 +1,8 @@
+// An objective line: "Torches placed: 2 of 3". Done ones use DoneRow.ui. It grows with its text.
+$C = "../Common.ui";
+
+Label {
+  Text: "";
+  Anchor: (Left: 12, Bottom: 4);
+  Style: (FontSize: 15, TextColor: #ffffff, Wrap: true);
+}

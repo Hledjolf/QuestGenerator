@@ -1,0 +1,41 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-noticing-notes",
+  "type": "side",
+  "title": "questgenerator.sample.9.notes.title",
+  "silent": true,
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "auto"
+  },
+  "things": {
+    "bench": {
+      "kind": "block"
+    }
+  },
+  "steps": [
+    {
+      "id": "used_bench",
+      "journal": "questgenerator.sample.9.notes.used_bench",
+      "objectives": [
+        {
+          "type": "use",
+          "block": "bench"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "bench": {
+          "block": "Bench_WorkBench"
+        }
+      }
+    }
+  }
+}

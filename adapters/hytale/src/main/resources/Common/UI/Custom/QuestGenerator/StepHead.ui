@@ -1,0 +1,8 @@
+// A heading on the right: "Now", "History". It grows with its text.
+$C = "../Common.ui";
+
+Label {
+  Text: "";
+  Anchor: (Top: 6, Bottom: 4);
+  Style: (FontSize: 16, RenderBold: true, TextColor: #c9e3ff, Wrap: true);
+}

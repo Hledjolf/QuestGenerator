@@ -1,0 +1,128 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-hunt",
+  "type": "side",
+  "title": "questgenerator.sample.3.title",
+  "summary": "questgenerator.sample.3.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards",
+    "effects"
+  ],
+  "things": {
+    "apple": {
+      "kind": "item"
+    }
+  },
+  "aliases": {
+    "start": {
+      "kind": "location",
+      "anchor": "player"
+    },
+    "field": {
+      "kind": "area",
+      "shape": "sphere",
+      "centre": "start",
+      "radius": 24
+    }
+  },
+  "steps": [
+    {
+      "id": "hunt",
+      "journal": "questgenerator.sample.3.hunt",
+      "objectives": [
+        {
+          "type": "find",
+          "spawns": [
+            "apples"
+          ],
+          "count": 8,
+          "show": "questgenerator.sample.3.hunt.show",
+          "hint": "questgenerator.sample.3.hunt.hint"
+        }
+      ],
+      "on_start": [
+        {
+          "do": "spawn_items",
+          "id": "apples",
+          "thing": "apple",
+          "count": 8,
+          "in": "field"
+        }
+      ],
+      "timer": {
+        "duration": "5m",
+        "on_expire": "fail"
+      }
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "hunt",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.3.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.3.reward"
+        },
+        {
+          "effect": "Hledjolf:QuestGenerator/champion",
+          "to": "all",
+          "reason": "questgenerator.sample.3.reward"
+        }
+      ]
+    },
+    {
+      "id": "too_slow",
+      "terminal": "failed",
+      "requires": {
+        "type": "step",
+        "step": "hunt",
+        "is": "failed"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.3.failed"
+        }
+      ]
+    }
+  ],
+  "cleanup": [
+    {
+      "do": "despawn",
+      "spawns": [
+        "apples"
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "apple": {
+          "item": "Plant_Fruit_Apple"
+        }
+      }
+    }
+  }
+}

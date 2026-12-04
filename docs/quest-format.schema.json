@@ -1,0 +1,6985 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hledjolf.github.io/questgenerator/quest-format-1.0.schema.json",
+  "title": "questgenerator.quests 1.0",
+  "description": "JSON Schema for QuestGenerator's quest file format, contract questgenerator.quests 1.0 (quest-format.md). One file is a quest, binding, giver or dialogue, chosen by kind. Where the format was ambiguous the stricter reading was taken, noted with $comment at that spot. Not checked here (the loader's job): unknown_ref (facts, aliases, things, steps, options, entries, modes, spawn groups, objectives, dialogues, nodes and other mods' ids must exist; a step condition's quest must be a silent quest; a dialogue's quest-bound names need its quest); kinds of referenced things, aliases and facts (an item vs items vs block vs npc thing, an npc vs location vs area vs route alias, <route>.next only on a route, a number fact for add, count_into, tally, a text fact for describe.into, an instance or server fact for an objective's count and contribute.into); the binding file's quest exists and every declared thing is bound (unbound_thing) with a body of the right kind, and an npc description without spawn is never spawned; duplicate_binding; unique local ids within a quest (options unique within their step, entry and mode ids unique) and unique quest, giver and dialogue ids within a mod; graph checks: unreachable, dead_end (per entry, per mode and over every combination of choices), cycle (without repeatable); lost_item; unknown_mode (modes.default and start_quest.mode in the list); need not above the number of objectives or options; choose_for only on shared quests; this only inside on_each and option actions (say.npc, despawn.this, subject); protect: owner needs scope.setup per-player; route min <= max; exports name declared facts; offer is one of the giver's offers; offers name quests with availability.start giver; finish only meaningful with shared progress beyond the scope object itself; a position's length matching the game's coordinates; translation keys existing (missing_text) and all other warnings (invisible_blocker, engine_not_listed, excessive, takes_items, foreclosed, silent_closure); dormancy (engines, bindings, Hal's Mapper capabilities, unknown damage causes); format_version major/minor handling beyond the pattern; files with another format are ignored by the loader, not refused.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/quest_file"
+    },
+    {
+      "$ref": "#/$defs/binding_file"
+    },
+    {
+      "$ref": "#/$defs/giver_file"
+    },
+    {
+      "$ref": "#/$defs/dialogue_file"
+    }
+  ],
+  "$defs": {
+    "local_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "maxLength": 64,
+      "description": "Local id (1.2): quests, steps, facts, aliases, things, spawn groups, objectives, dialogue nodes, givers; also options (7.4), entries (3.2) and modes (3.7)."
+    },
+    "content_id": {
+      "type": "string",
+      "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*:[A-Za-z0-9][A-Za-z0-9_.-]*/)?[a-z0-9][a-z0-9_-]{0,63}$",
+      "$comment": "1.2: a local id, or <mod id>/<local id>. The doc never defines a mod id's spelling; this takes the example's shape (Hledjolf:CalendarSeasons): two parts joined by one colon. Used for quest, giver, dialogue, kit, effect, occasion and macro ids.",
+      "description": "Content id: local id, or <mod id>/<local id> for another mod's content."
+    },
+    "location_ref": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}(\\.(next|last))?$",
+      "$comment": "6.4: <route>.next and <route>.last 'work wherever a location alias does'. Read broadly: every field that names a location alias (or any alias, such as marker.alias and an area's centre) also takes them. Whether the part before the dot is a route alias is the loader's check.",
+      "description": "An alias name, or <route>.next / <route>.last (6.4)."
+    },
+    "option_ref": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}(/[a-z0-9][a-z0-9_-]{0,63})?$",
+      "description": "7.4 closes: \"<option>\" in this step, or \"<step>/<option>\"."
+    },
+    "option_path": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,63}$",
+      "description": "\"<step>/<option>\" (choose, close, the chosen condition)."
+    },
+    "text_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "maxLength": 256,
+      "$comment": "1.6 says only 'translation key'; stricter reading: dotted key characters only, no spaces, braces or markup.",
+      "description": "A translation key (1.6)."
+    },
+    "game_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A game's own id, as the game spells it (1.2). Only in bindings."
+    },
+    "game_name": {
+      "enum": [
+        "hytale",
+        "necesse"
+      ],
+      "$comment": "Section 4 lists 'hytale, necesse'; stricter reading: those are the only game names in 1.0."
+    },
+    "game_name_list": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "$comment": "Names the game defines (damage causes, zone names, instance, portal and prefab kinds). 1.2 says game ids appear only in bindings, but 7.2, 6.2 and 8 put these in quest files: read as opaque non-empty strings."
+    },
+    "whole": {
+      "type": "integer",
+      "minimum": -9007199254740992,
+      "maximum": 9007199254740992
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^(game:)?(0|[1-9][0-9]*)[smhd]$",
+      "description": "1.4: whole number and unit s/m/h/d, real time unless prefixed game:. Plain numbers are refused."
+    },
+    "dice": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*d[1-9][0-9]*(x[1-9][0-9]*)?([+-](0|[1-9][0-9]*))?$",
+      "$comment": "1.5 defers dice to Generous Operator's tables and gives only 4d6+20, 1d4+1, 3d6x10. Stricter reading: NdM, then optional xK, then optional +/-B, in that order.",
+      "description": "Dice expression (1.5)."
+    },
+    "count": {
+      "description": "1.5: whole, dice, or {base, per_player, min, max}.",
+      "$comment": "Stricter reading: a count is never negative.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        },
+        {
+          "$ref": "#/$defs/dice"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "base": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740992
+                },
+                {
+                  "$ref": "#/$defs/dice"
+                }
+              ]
+            },
+            "per_player": {
+              "type": "integer",
+              "minimum": -9007199254740992,
+              "maximum": 9007199254740992,
+              "default": 0
+            },
+            "min": {
+              "type": "integer",
+              "minimum": -9007199254740992,
+              "maximum": 9007199254740992,
+              "default": 0
+            },
+            "max": {
+              "type": "integer",
+              "minimum": -9007199254740992,
+              "maximum": 9007199254740992
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "base"
+          ]
+        }
+      ]
+    },
+    "fact_ref": {
+      "type": "object",
+      "properties": {
+        "fact": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "fact"
+      ],
+      "description": "{ \"fact\": name }: read a fact's value."
+    },
+    "fact_value": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740992,
+          "maximum": 9007199254740992
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "$comment": "Fact values: flag, number, text (5). Stricter reading of 1.3: numbers are whole."
+    },
+    "position": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 3
+        },
+        "world": {
+          "type": "string",
+          "minLength": 1,
+          "default": "default"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "at"
+      ],
+      "$comment": "Section 4: 'as many as the game's coordinates'; read as 2 (Necesse) to 3 (Hytale)."
+    },
+    "alias_name": {
+      "$ref": "#/$defs/local_id"
+    },
+    "op": {
+      "enum": [
+        "eq",
+        "ne",
+        "lt",
+        "le",
+        "gt",
+        "ge"
+      ],
+      "$comment": "The doc never lists op values (they're commanddeck.conditions'). The examples use eq and ge; stricter reading: only these six."
+    },
+    "subject": {
+      "$ref": "#/$defs/local_id",
+      "description": "11.1: an npc alias name, or this (in on_each and option actions).",
+      "$comment": "11.1 also allows 'a player' as subject without saying how one is written; read as a player alias name (6.5), which is a local id like the rest. Applied to QuestGenerator's own types only; the shared and namespaced types are open here."
+    },
+    "condition_all": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "all"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "of": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "of"
+      ]
+    },
+    "condition_any": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "any"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "of": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "of"
+      ]
+    },
+    "condition_not": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "not"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "of": {
+          "$ref": "#/$defs/condition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "of"
+      ]
+    },
+    "condition_step": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "step"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "step": {
+          "$ref": "#/$defs/local_id"
+        },
+        "is": {
+          "enum": [
+            "active",
+            "complete",
+            "failed",
+            "ended"
+          ],
+          "$comment": "11.2 gives no default for is; stricter reading: required."
+        },
+        "quest": {
+          "$ref": "#/$defs/content_id",
+          "description": "Another quest: only a silent quest's steps can be read this way (3.6)."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "step",
+        "is"
+      ]
+    },
+    "condition_fact": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "fact"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "fact": {
+          "$ref": "#/$defs/local_id"
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/fact_value"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "fact",
+        "op",
+        "value"
+      ]
+    },
+    "condition_quest": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "quest"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "quest": {
+          "$ref": "#/$defs/content_id"
+        },
+        "is": {
+          "enum": [
+            "active",
+            "complete",
+            "failed",
+            "never",
+            "available"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "quest",
+        "is"
+      ]
+    },
+    "condition_installed": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "installed"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "mod": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9:._-]+$",
+          "description": "A mod id."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "mod"
+      ]
+    },
+    "condition_export": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "export"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "quest": {
+          "$ref": "#/$defs/content_id"
+        },
+        "fact": {
+          "$ref": "#/$defs/local_id"
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "value": {
+          "$ref": "#/$defs/fact_value",
+          "$comment": "Only fact compares to { fact }; stricter reading: export compares to a plain value."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "quest",
+        "fact",
+        "op",
+        "value"
+      ]
+    },
+    "condition_occasion": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "occasion"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "occasion": {
+          "$ref": "#/$defs/content_id"
+        },
+        "is": {
+          "enum": [
+            "active",
+            "ended"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "occasion",
+        "is"
+      ]
+    },
+    "condition_spawns_left": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "spawns_left"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "spawns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "spawns",
+        "op",
+        "value"
+      ]
+    },
+    "condition_time_up": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "time_up"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ]
+    },
+    "condition_timer_left": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "timer_left"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "step": {
+          "$ref": "#/$defs/local_id"
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "value": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "step",
+        "op",
+        "value"
+      ]
+    },
+    "condition_objective": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "objective"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "objective": {
+          "$ref": "#/$defs/local_id"
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -9007199254740992,
+          "maximum": 9007199254740992
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "objective",
+        "op",
+        "value"
+      ]
+    },
+    "condition_entered": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "entered"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "entry": {
+          "$ref": "#/$defs/local_id"
+        },
+        "first": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "entry"
+      ]
+    },
+    "condition_chosen": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "chosen"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "option": {
+          "$ref": "#/$defs/option_path"
+        },
+        "is": {
+          "enum": [
+            "chosen",
+            "open",
+            "closed"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "option",
+        "is"
+      ],
+      "$comment": "is has no stated default: required (stricter reading). option is always \"<step>/<option>\"."
+    },
+    "condition_filled": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "filled"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "alias": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "alias"
+      ]
+    },
+    "condition_held": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "held"
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key",
+          "description": "11: what the journal says when this condition is what's blocking. QuestGenerator's addition, in quest and dialogue files."
+        },
+        "of": {
+          "$ref": "#/$defs/condition"
+        },
+        "for": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "of",
+        "for"
+      ]
+    },
+    "condition": {
+      "description": "Section 11: CommandDeck's shared condition format. QuestGenerator's types are fully specified; CommandDeck's shared types and namespaced types (containing a dot, e.g. hytale.moon_phase) are open.",
+      "$comment": "hint is allowed on every condition (11). Section 13 still reserves hytale.memory 'until CommandDeck defines it' while 11 lists it as defined by CommandDeck 1.3; namespaced types are open here either way, so it is not refused. The 7.4 example's { \"all\": [...] } (no type) is not this format: all takes { \"type\": \"all\", \"of\": [...] }.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "all",
+                "any",
+                "not",
+                "step",
+                "fact",
+                "quest",
+                "installed",
+                "export",
+                "occasion",
+                "spawns_left",
+                "time_up",
+                "timer_left",
+                "objective",
+                "entered",
+                "chosen",
+                "filled",
+                "held"
+              ]
+            },
+            {
+              "enum": [
+                "item_count",
+                "stat",
+                "health",
+                "time_of_day",
+                "distance",
+                "in_area",
+                "counter",
+                "player_online",
+                "is_night",
+                "weather",
+                "zone",
+                "in_fluid",
+                "near_fluid",
+                "near_entity",
+                "wielding",
+                "wearing",
+                "game_mode",
+                "movement",
+                "out_of_combat",
+                "alive",
+                "is_player",
+                "has_permission",
+                "light_level",
+                "players_online"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "all"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_all"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "any"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_any"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "not"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_not"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "step"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_step"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "fact"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_fact"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "quest"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_quest"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "installed"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_installed"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "export"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_export"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "occasion"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_occasion"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "spawns_left"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_spawns_left"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "time_up"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_time_up"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "timer_left"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_timer_left"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "objective"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_objective"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "entered"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_entered"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "chosen"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_chosen"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "filled"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_filled"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "held"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/condition_held"
+          }
+        }
+      ]
+    },
+    "action_set": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "set"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "fact": {
+          "$ref": "#/$defs/local_id"
+        },
+        "value": {
+          "$ref": "#/$defs/fact_value"
+        },
+        "roll": {
+          "$ref": "#/$defs/count"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "fact"
+      ],
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "value"
+              ]
+            },
+            {
+              "required": [
+                "roll"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_add": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "add"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "fact": {
+          "$ref": "#/$defs/local_id"
+        },
+        "by": {
+          "type": "integer",
+          "minimum": -9007199254740992,
+          "maximum": 9007199254740992
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "fact",
+        "by"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_say": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "say"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "npc": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc alias, or this (in on_each or an option's actions)."
+        },
+        "line": {
+          "$ref": "#/$defs/text_key"
+        },
+        "channel": {
+          "enum": [
+            "chat",
+            "overhead"
+          ],
+          "default": "chat"
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 16
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "npc",
+        "line"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "$comment": "say names its NPC with npc (not who), so who is the general audience condition of section 8, as on other actions."
+    },
+    "action_message": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "message"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "line": {
+          "$ref": "#/$defs/text_key"
+        },
+        "style": {
+          "enum": [
+            "chat",
+            "popup",
+            "title"
+          ],
+          "default": "chat"
+        },
+        "subtitle": {
+          "$ref": "#/$defs/text_key",
+          "description": "popup and title only (a banner's second line)."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "line"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_announce": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "announce"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "everyone",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "line": {
+          "$ref": "#/$defs/text_key"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "line"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who",
+              "to"
+            ]
+          },
+          "then": {
+            "properties": {
+              "to": {
+                "not": {
+                  "const": "player"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_give": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "give"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "item": {
+          "$ref": "#/$defs/local_id"
+        },
+        "kit": {
+          "$ref": "#/$defs/content_id"
+        },
+        "data": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/fact_ref"
+              }
+            ]
+          },
+          "$comment": "Values: a text key, { fact }, or literal text. A text key and literal text are both strings and can't be told apart here."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do"
+      ],
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "item"
+              ]
+            },
+            {
+              "required": [
+                "kit"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "$comment": "data is described as stamped onto 'the item'; read as allowed with item or kit."
+    },
+    "action_take_items": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "take_items"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "from": {
+          "enum": [
+            "inventory",
+            "worn",
+            "all"
+          ],
+          "default": "all"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740992
+            },
+            {
+              "const": "all"
+            }
+          ],
+          "default": "all"
+        },
+        "into": {
+          "$ref": "#/$defs/local_id",
+          "default": "destroy",
+          "description": "An npc alias, or destroy."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "thing"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_apply_effect": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "apply_effect"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "effect": {
+          "$ref": "#/$defs/content_id"
+        },
+        "duration": {
+          "$ref": "#/$defs/duration"
+        },
+        "strength": {
+          "type": "number"
+        },
+        "ends_with_quest": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "effect"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_remove_effect": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "remove_effect"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "effect": {
+          "$ref": "#/$defs/content_id"
+        },
+        "from_quest": {
+          "const": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do"
+      ],
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "effect"
+              ]
+            },
+            {
+              "required": [
+                "from_quest"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_spawn_items": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "spawn_items"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "$ref": "#/$defs/count"
+        },
+        "in": {
+          "$ref": "#/$defs/local_id"
+        },
+        "placement": {
+          "enum": [
+            "hidden-ground",
+            "ground"
+          ],
+          "default": "hidden-ground"
+        },
+        "protect": {
+          "enum": [
+            "none",
+            "owner"
+          ],
+          "default": "none"
+        },
+        "on_pickup": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action"
+          },
+          "minItems": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "id",
+        "thing",
+        "count",
+        "in"
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who. thing, count and in have no default, so they're required (stricter reading). protect: owner needs scope.setup per-player, a cross-field check outside this file."
+    },
+    "action_spawn_npcs": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "spawn_npcs"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "$ref": "#/$defs/count"
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref",
+          "description": "An alias. Default: the quest's first location alias."
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 8
+        },
+        "unharmable": {
+          "type": "boolean",
+          "default": false
+        },
+        "stay_in": {
+          "$ref": "#/$defs/local_id"
+        },
+        "wander": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "id",
+        "thing",
+        "count"
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who. thing and count have no default, so they're required (stricter reading)."
+    },
+    "action_despawn": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "despawn"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "spawns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        },
+        "alias": {
+          "$ref": "#/$defs/local_id"
+        },
+        "this": {
+          "const": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do"
+      ],
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "spawns"
+              ]
+            },
+            {
+              "required": [
+                "alias"
+              ]
+            },
+            {
+              "required": [
+                "this"
+              ]
+            }
+          ]
+        }
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who."
+    },
+    "action_start_quest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "start_quest"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "quest": {
+          "$ref": "#/$defs/content_id"
+        },
+        "mode": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "quest"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_run_macro": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "run_macro"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "macro": {
+          "$ref": "#/$defs/content_id"
+        },
+        "as": {
+          "enum": [
+            "console",
+            "player"
+          ],
+          "default": "console"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "macro"
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who. Macro ids are CommandDeck's; read as content ids."
+    },
+    "action_marker": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "marker"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "alias": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "style": {
+          "enum": [
+            "exact",
+            "vague"
+          ],
+          "default": "vague"
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 32
+        },
+        "until": {
+          "enum": [
+            "step_end",
+            "quest_end"
+          ],
+          "default": "step_end"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "alias"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "style": {
+                "const": "exact"
+              }
+            },
+            "required": [
+              "style"
+            ]
+          },
+          "then": {
+            "properties": {
+              "radius": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "$comment": "radius is 'for vague' (the default style): refused with style exact."
+    },
+    "action_end_quest": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "end_quest"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "as": {
+          "enum": [
+            "complete",
+            "failed"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "as"
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who."
+    },
+    "action_choose": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "choose"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "option": {
+          "$ref": "#/$defs/option_path"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "option"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_close": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "close"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option_path"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "options"
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who."
+    },
+    "action_swap_role": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "swap_role"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "alias": {
+          "$ref": "#/$defs/local_id"
+        },
+        "to": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc thing (a single role). Not the audience 'to' of section 8: swap_role has no default to."
+        },
+        "restore": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "alias",
+        "to"
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who."
+    },
+    "action_describe": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "describe"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "alias": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "style": {
+          "enum": [
+            "detailed",
+            "terse",
+            "riddle"
+          ],
+          "default": "riddle"
+        },
+        "route": {
+          "type": "boolean",
+          "default": false
+        },
+        "into": {
+          "$ref": "#/$defs/local_id",
+          "description": "A text fact."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "alias"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_place_block": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "place_block"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "block": {
+          "$ref": "#/$defs/local_id",
+          "description": "A block thing (one block id)."
+        },
+        "mark_for": {
+          "$ref": "#/$defs/location_ref",
+          "description": "A location alias: Hal's Mapper picks a block that doesn't belong there."
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "bury": {
+          "type": "boolean",
+          "default": false
+        },
+        "fill": {
+          "$ref": "#/$defs/content_id",
+          "description": "A kit id (containers only)."
+        },
+        "as": {
+          "$ref": "#/$defs/local_id",
+          "description": "A location alias name to record where it went."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "at"
+      ],
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "block"
+              ]
+            },
+            {
+              "required": [
+                "mark_for"
+              ]
+            }
+          ]
+        }
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who. at has no default, so it's required. block and mark_for are alternatives: exactly one."
+    },
+    "action_highlight": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "highlight"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "alias": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "effect": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A particle effect id. Default: the game's dropped-item glow.",
+          "$comment": "A game's own id in a quest file, against 1.2; read as an opaque string."
+        },
+        "until": {
+          "enum": [
+            "step_end",
+            "quest_end"
+          ],
+          "default": "step_end"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "alias"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action_hytale.set_game_flag": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "hytale.set_game_flag"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "flag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "level": {
+          "type": "integer",
+          "minimum": -9007199254740992,
+          "maximum": 9007199254740992,
+          "default": 1
+        },
+        "raise": {
+          "type": "integer",
+          "minimum": -9007199254740992,
+          "maximum": 9007199254740992
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "flag"
+      ],
+      "allOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "level",
+                  "raise"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "$comment": "No default to is given for this action: stricter reading, it takes neither to nor who. level (default 1) or raise: not both."
+    },
+    "action_hytale.change_reputation": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "hytale.change_reputation"
+        },
+        "if": {
+          "$ref": "#/$defs/condition",
+          "description": "8: the action is skipped unless this is TRUE for the action's player (or the server, in shared quests)."
+        },
+        "to": {
+          "enum": [
+            "player",
+            "participants",
+            "everyone"
+          ],
+          "default": "player",
+          "description": "Who the action is for (8): player, participants, everyone."
+        },
+        "who": {
+          "$ref": "#/$defs/condition",
+          "description": "Narrows participants or everyone (8)."
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1
+        },
+        "by": {
+          "type": "integer",
+          "minimum": -9007199254740992,
+          "maximum": 9007199254740992
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "do",
+        "group",
+        "by"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "who"
+            ]
+          },
+          "then": {
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "enum": [
+                  "participants",
+                  "everyone"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "action": {
+      "description": "Section 8: an action, dispatched on do.",
+      "$comment": "Only the two hytale.* actions section 8 names are namespaced actions; other namespaced do values are refused (8 doesn't say other mods can add actions).",
+      "type": "object",
+      "required": [
+        "do"
+      ],
+      "properties": {
+        "do": {
+          "enum": [
+            "set",
+            "add",
+            "say",
+            "message",
+            "announce",
+            "give",
+            "take_items",
+            "apply_effect",
+            "remove_effect",
+            "spawn_items",
+            "spawn_npcs",
+            "despawn",
+            "start_quest",
+            "run_macro",
+            "marker",
+            "end_quest",
+            "choose",
+            "close",
+            "swap_role",
+            "describe",
+            "place_block",
+            "highlight",
+            "hytale.set_game_flag",
+            "hytale.change_reputation"
+          ],
+          "not": {
+            "enum": [
+              "react",
+              "follow",
+              "steal",
+              "truce",
+              "movement",
+              "name"
+            ]
+          },
+          "$comment": "Reserved for a later 1.x (13), refused: react, follow, steal, truce, movement, name"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "set"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_set"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "add"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_add"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "say"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_say"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "message"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_message"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "announce"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_announce"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "give"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_give"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "take_items"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_take_items"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "apply_effect"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_apply_effect"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "remove_effect"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_remove_effect"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "spawn_items"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_spawn_items"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "spawn_npcs"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_spawn_npcs"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "despawn"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_despawn"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "start_quest"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_start_quest"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "run_macro"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_run_macro"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "marker"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_marker"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "end_quest"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_end_quest"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "choose"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_choose"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "close"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_close"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "swap_role"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_swap_role"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "describe"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_describe"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "place_block"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_place_block"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "highlight"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_highlight"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "hytale.set_game_flag"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_hytale.set_game_flag"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "do": {
+                "const": "hytale.change_reputation"
+              }
+            },
+            "required": [
+              "do"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/action_hytale.change_reputation"
+          }
+        }
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/action"
+      },
+      "minItems": 0
+    },
+    "objective_find": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "find"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "spawns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "spawns"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective_collect": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "collect"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "thing"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective_turn_in": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "turn_in"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "to": {
+          "$ref": "#/$defs/local_id"
+        },
+        "keep": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "thing",
+        "to"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective_use": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "use"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "by": {
+          "enum": [
+            "player",
+            "other",
+            "anyone"
+          ],
+          "default": "player"
+        },
+        "target": {
+          "$ref": "#/$defs/local_id"
+        },
+        "spawns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        },
+        "block": {
+          "$ref": "#/$defs/local_id",
+          "description": "A block thing."
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 4
+        },
+        "holding": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ],
+        "at": [
+          "block"
+        ],
+        "within": [
+          "at"
+        ]
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "target"
+              ]
+            },
+            {
+              "required": [
+                "spawns"
+              ]
+            },
+            {
+              "required": [
+                "block"
+              ]
+            }
+          ]
+        }
+      ],
+      "$comment": "at and within go with block (within only with at: it measures from the alias)."
+    },
+    "objective_talk": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "talk"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "to": {
+          "$ref": "#/$defs/local_id"
+        },
+        "node": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "to"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective_reach": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reach"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "area": {
+          "$ref": "#/$defs/local_id"
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        },
+        "route": {
+          "$ref": "#/$defs/local_id",
+          "description": "A route alias (6.4)."
+        },
+        "order": {
+          "enum": [
+            "in_order",
+            "any"
+          ],
+          "default": "in_order"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "area"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "at"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "within"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "route"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "order"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "required": [
+                "at",
+                "within"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "area"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "route"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "order"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "required": [
+                "route",
+                "within"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "area"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "at"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "count"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "$comment": "area; or at + within; or route + within (+ order). reach's within has no default, so it's required with at and with route. 'count doesn't apply' (7.2) is read as about route: count is refused with route."
+    },
+    "objective_kill": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "kill"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "alias": {
+          "$ref": "#/$defs/local_id"
+        },
+        "spawns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        },
+        "credit": {
+          "enum": [
+            "participants",
+            "last_hit"
+          ],
+          "default": "participants"
+        },
+        "cause": {
+          "$ref": "#/$defs/game_name_list",
+          "description": "Damage causes, the game's own names (7.3)."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "thing"
+              ]
+            },
+            {
+              "required": [
+                "alias"
+              ]
+            },
+            {
+              "required": [
+                "spawns"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "objective_craft": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "craft"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "thing"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective_contribute": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "contribute"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992,
+          "default": 1
+        },
+        "to": {
+          "$ref": "#/$defs/local_id",
+          "description": "The npc alias handed over to (by turn_in)."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "thing",
+        "into",
+        "to"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "$comment": "to has no default: required."
+    },
+    "objective_wait": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "wait"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "for": {
+          "$ref": "#/$defs/duration"
+        },
+        "until": {
+          "$ref": "#/$defs/condition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "for"
+              ]
+            },
+            {
+              "required": [
+                "until"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "objective_damage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "damage"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "target": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc alias, or self (the player)."
+        },
+        "spawns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc thing."
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992,
+          "default": 1
+        },
+        "cause": {
+          "$ref": "#/$defs/game_name_list",
+          "description": "Damage causes, the game's own names (7.3)."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "target"
+              ]
+            },
+            {
+              "required": [
+                "spawns"
+              ]
+            },
+            {
+              "required": [
+                "thing"
+              ]
+            }
+          ]
+        }
+      ],
+      "$comment": "7.2 lists the targets as 'target: an npc alias, spawns (...), a thing (...), or self'. Read as: exactly one of the fields target, spawns, thing; target's value is an npc alias name or the word self. (An alias named self would be ambiguous.)"
+    },
+    "objective_speak": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "speak"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "phrase": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/text_key"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text_key"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "near": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc alias."
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 8
+        },
+        "contains": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "phrase"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ],
+        "within": [
+          "near"
+        ]
+      },
+      "$comment": "within measures from near: refused without it (stricter reading)."
+    },
+    "objective_break": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "break"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "block": {
+          "$ref": "#/$defs/local_id"
+        },
+        "by": {
+          "enum": [
+            "player",
+            "other",
+            "anyone"
+          ],
+          "default": "player"
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        },
+        "area": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "block"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ],
+        "at": [
+          "within"
+        ],
+        "within": [
+          "at"
+        ]
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "area",
+              "at"
+            ]
+          }
+        }
+      ],
+      "$comment": "Optional place: at + within (within has no default here: required together), or area; not both."
+    },
+    "objective_place": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "place"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "block": {
+          "$ref": "#/$defs/local_id"
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        },
+        "area": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "block"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ],
+        "at": [
+          "within"
+        ],
+        "within": [
+          "at"
+        ]
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "area",
+              "at"
+            ]
+          }
+        }
+      ],
+      "$comment": "As break, without by. Section 13 still lists place and break as reserved; 7.2 defines them, and this schema follows 7.2."
+    },
+    "objective_die": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "die"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "cause": {
+          "$ref": "#/$defs/game_name_list",
+          "description": "Damage causes, the game's own names (7.3)."
+        },
+        "by": {
+          "$ref": "#/$defs/local_id",
+          "description": "An npc thing."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "$comment": "by is 'an npc thing' (one), though the Met-when text says 'one of those NPCs'."
+    },
+    "objective_discover": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "discover"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "zone": {
+          "$ref": "#/$defs/game_name_list"
+        },
+        "instance": {
+          "$ref": "#/$defs/game_name_list"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "zone"
+              ]
+            },
+            {
+              "required": [
+                "instance"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "objective_enter": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "enter"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "instance": {
+          "$ref": "#/$defs/game_name_list"
+        },
+        "portal": {
+          "$ref": "#/$defs/game_name_list"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      },
+      "allOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "instance",
+                  "portal"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "$comment": "'instance: list; or portal: list (optional: any)'. Read: at most one of the two; with neither, any instance or portal."
+    },
+    "objective_leave": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "leave"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "area": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "area"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective_shoot": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "shoot"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "holding": {
+          "$ref": "#/$defs/local_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective_clear": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "clear"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "count": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/count"
+            },
+            {
+              "$ref": "#/$defs/fact_ref"
+            }
+          ],
+          "default": 1
+        },
+        "count_into": {
+          "$ref": "#/$defs/local_id"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "on_each": {
+          "$ref": "#/$defs/actions"
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "at"
+      ],
+      "dependentRequired": {
+        "leaderboard": [
+          "count_into"
+        ]
+      }
+    },
+    "objective": {
+      "description": "7.2: an objective, dispatched on type.",
+      "$comment": "leaderboard ranks by count_into (7.2), so it's refused without count_into (stricter reading).",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "find",
+            "collect",
+            "turn_in",
+            "use",
+            "talk",
+            "reach",
+            "kill",
+            "craft",
+            "contribute",
+            "wait",
+            "damage",
+            "speak",
+            "break",
+            "place",
+            "die",
+            "discover",
+            "enter",
+            "leave",
+            "shoot",
+            "clear"
+          ],
+          "not": {
+            "enum": [
+              "deliver_player",
+              "use_item_on",
+              "escort",
+              "race",
+              "carry",
+              "hold",
+              "world_state",
+              "travel",
+              "catch",
+              "heal",
+              "affect",
+              "offer"
+            ]
+          },
+          "$comment": "Reserved for a later 1.x (13), refused: deliver_player, use_item_on, escort, race, carry, hold, world_state, travel, catch, heal, affect, offer. place and break, also in 13's list, are defined in 7.2 and allowed."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "find"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_find"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "collect"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_collect"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "turn_in"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_turn_in"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "use"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_use"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "talk"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_talk"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "reach"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_reach"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "kill"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_kill"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "craft"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_craft"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "contribute"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_contribute"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "wait"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_wait"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "damage"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_damage"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "speak"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_speak"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "break"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_break"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "place"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_place"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "die"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_die"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "discover"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_discover"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "enter"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_enter"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "leave"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_leave"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "shoot"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_shoot"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "clear"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/objective_clear"
+          }
+        }
+      ]
+    },
+    "reward": {
+      "type": "object",
+      "properties": {
+        "kit": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/content_id"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/content_id"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "to": {
+          "enum": [
+            "all",
+            "top",
+            "who"
+          ],
+          "default": "all"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992,
+          "default": 1
+        },
+        "tally": {
+          "$ref": "#/$defs/local_id"
+        },
+        "ties": {
+          "enum": [
+            "all",
+            "none"
+          ],
+          "default": "all"
+        },
+        "who": {
+          "$ref": "#/$defs/condition"
+        },
+        "reason": {
+          "$ref": "#/$defs/text_key"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kit",
+        "reason"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "to": {
+                "const": "top"
+              }
+            },
+            "required": [
+              "to"
+            ]
+          },
+          "then": {
+            "required": [
+              "tally"
+            ]
+          },
+          "else": {
+            "properties": {
+              "n": false,
+              "tally": false,
+              "ties": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "to": {
+                "const": "who"
+              }
+            },
+            "required": [
+              "to"
+            ]
+          },
+          "then": {
+            "required": [
+              "who"
+            ]
+          },
+          "else": {
+            "properties": {
+              "who": false
+            }
+          }
+        }
+      ],
+      "description": "7.3"
+    },
+    "timer": {
+      "type": "object",
+      "properties": {
+        "duration": {
+          "$ref": "#/$defs/duration"
+        },
+        "on_expire": {
+          "enum": [
+            "complete",
+            "fail"
+          ],
+          "default": "complete"
+        },
+        "offline": {
+          "enum": [
+            "run",
+            "pause",
+            "fail"
+          ],
+          "default": "pause"
+        },
+        "display": {
+          "enum": [
+            "objective",
+            "effect",
+            "none"
+          ],
+          "default": "objective"
+        },
+        "effect": {
+          "$ref": "#/$defs/content_id",
+          "default": "Hledjolf:QuestGenerator/countdown"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "duration"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "display": {
+                "const": "effect"
+              }
+            },
+            "required": [
+              "display"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "effect": false
+            }
+          }
+        }
+      ],
+      "description": "7.1"
+    },
+    "option": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "on": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/objective"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "const": "picked"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ]
+            }
+          ],
+          "description": "An objective (any type, with its count), or { \"type\": \"picked\" }: only a choose action picks it."
+        },
+        "requires": {
+          "$ref": "#/$defs/condition"
+        },
+        "show": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "hidden": {
+          "type": "boolean",
+          "default": false
+        },
+        "closes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option_ref"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "actions": {
+          "$ref": "#/$defs/actions"
+        },
+        "rewards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reward"
+          },
+          "minItems": 1
+        },
+        "journal": {
+          "$ref": "#/$defs/text_key"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "on"
+      ],
+      "description": "7.4: an option."
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "requires": {
+          "$ref": "#/$defs/condition"
+        },
+        "terminal": {
+          "enum": [
+            "complete",
+            "failed"
+          ]
+        },
+        "objectives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/objective"
+          },
+          "minItems": 1
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          },
+          "minItems": 1
+        },
+        "pick": {
+          "enum": [
+            "one",
+            "any"
+          ],
+          "default": "one"
+        },
+        "choose_for": {
+          "enum": [
+            "instance",
+            "player"
+          ],
+          "default": "instance"
+        },
+        "need": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 0
+        },
+        "completes_on": {
+          "$ref": "#/$defs/condition"
+        },
+        "fails_if": {
+          "$ref": "#/$defs/condition"
+        },
+        "timer": {
+          "$ref": "#/$defs/timer"
+        },
+        "on_start": {
+          "$ref": "#/$defs/actions"
+        },
+        "on_complete": {
+          "$ref": "#/$defs/actions"
+        },
+        "on_fail": {
+          "$ref": "#/$defs/actions"
+        },
+        "rewards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reward"
+          },
+          "minItems": 1
+        },
+        "journal": {
+          "$ref": "#/$defs/text_key"
+        },
+        "repeatable": {
+          "type": "boolean",
+          "default": false
+        },
+        "replaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "dependentRequired": {
+        "pick": [
+          "choices"
+        ],
+        "choose_for": [
+          "choices"
+        ]
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "objectives",
+              "choices"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "need"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "objectives"
+                ]
+              },
+              {
+                "required": [
+                  "choices",
+                  "pick"
+                ],
+                "properties": {
+                  "pick": {
+                    "const": "any"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "description": "Section 7.",
+      "$comment": "objectives and choices exclude each other (7, invalid). pick and choose_for go with choices. need counts objectives, or options under pick: any (7, pick); it's refused otherwise. objectives, choices and rewards, when present, hold at least one entry."
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "progress": {
+          "enum": [
+            "personal",
+            "shared"
+          ],
+          "default": "personal"
+        },
+        "finish": {
+          "enum": [
+            "first",
+            "each",
+            "collective",
+            "top"
+          ],
+          "default": "each"
+        },
+        "setup": {
+          "enum": [
+            "shared",
+            "per-player"
+          ],
+          "default": "shared"
+        },
+        "join": {
+          "enum": [
+            "all-online",
+            "opt-in"
+          ],
+          "default": "all-online"
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "progress": {
+                "const": "shared"
+              }
+            },
+            "required": [
+              "progress"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "finish": false,
+              "join": false
+            }
+          }
+        }
+      ],
+      "description": "3.1",
+      "$comment": "finish is 'refused on a personal quest'; join is 'shared quests only'. Stricter reading: both refused unless progress is shared."
+    },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "start": {
+          "enum": [
+            "auto",
+            "giver",
+            "command",
+            "trigger"
+          ]
+        },
+        "on": {
+          "$ref": "#/$defs/objective"
+        },
+        "requires": {
+          "$ref": "#/$defs/condition"
+        },
+        "actions": {
+          "$ref": "#/$defs/actions"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "start"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "start": {
+                "const": "trigger"
+              }
+            },
+            "required": [
+              "start"
+            ]
+          },
+          "then": {
+            "required": [
+              "on"
+            ]
+          },
+          "else": {
+            "properties": {
+              "on": false
+            }
+          }
+        }
+      ],
+      "description": "3.2: a way into the quest.",
+      "$comment": "on is required with trigger and refused otherwise (stricter reading)."
+    },
+    "availability": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "enum": [
+            "auto",
+            "giver",
+            "command"
+          ],
+          "default": "command"
+        },
+        "occasion": {
+          "$ref": "#/$defs/content_id"
+        },
+        "requires": {
+          "$ref": "#/$defs/condition"
+        },
+        "repeat": {
+          "enum": [
+            "once",
+            "per-occurrence",
+            "daily",
+            "always"
+          ],
+          "default": "once"
+        },
+        "cooldown": {
+          "$ref": "#/$defs/duration"
+        },
+        "manual_time_limit": {
+          "$ref": "#/$defs/duration"
+        },
+        "offer_weight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992,
+          "default": 1
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/entry"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "repeat": {
+                "const": "always"
+              }
+            },
+            "required": [
+              "repeat"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "cooldown": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "repeat": {
+                "const": "per-occurrence"
+              }
+            },
+            "required": [
+              "repeat"
+            ]
+          },
+          "then": {
+            "required": [
+              "occasion"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "start",
+              "entries"
+            ]
+          }
+        }
+      ],
+      "description": "3.2",
+      "$comment": "cooldown only with repeat: always. per-occurrence counts occurrences of 'its occasion', so it needs occasion (stricter reading). start and entries can't both be given (3.2, invalid)."
+    },
+    "thing_decl": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "item",
+            "items",
+            "block",
+            "npc"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "description": "3.4"
+    },
+    "quest_item": {
+      "type": "object",
+      "properties": {
+        "kit": {
+          "$ref": "#/$defs/content_id"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "bound": {
+          "type": "boolean",
+          "default": false
+        },
+        "reobtain": {
+          "enum": [
+            "reissue",
+            "source",
+            "none"
+          ],
+          "default": "reissue"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kit",
+        "thing"
+      ],
+      "description": "3.5"
+    },
+    "fact_decl": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "flag",
+            "number",
+            "text"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "player",
+            "instance",
+            "server"
+          ],
+          "default": "player"
+        },
+        "default": {
+          "$ref": "#/$defs/fact_value"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "flag"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "default": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "number"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "default": {
+                "type": "integer",
+                "minimum": -9007199254740992,
+                "maximum": 9007199254740992
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "text"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "default": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Section 5. default defaults to false, 0 or \"\" by type.",
+      "$comment": "3.7 makes mode a read-only instance fact on quests with modes. Whether a quest may also declare a fact named mode is not said; not refused here."
+    },
+    "modes": {
+      "type": "object",
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/local_id"
+              },
+              "title": {
+                "$ref": "#/$defs/text_key"
+              },
+              "requires": {
+                "$ref": "#/$defs/condition",
+                "description": "3.7: while not TRUE, this mode isn't offered or startable."
+              },
+              "available": {
+                "type": "boolean",
+                "default": true,
+                "description": "3.7: false, never startable (a mode coming later)."
+              },
+              "note": {
+                "$ref": "#/$defs/text_key",
+                "description": "3.7: an unavailable mode with a note is shown greyed with it; without one it's hidden."
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ]
+          },
+          "minItems": 1
+        },
+        "default": {
+          "$ref": "#/$defs/local_id"
+        },
+        "chosen_by": {
+          "enum": [
+            "template",
+            "operator",
+            "player"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "list",
+        "default",
+        "chosen_by"
+      ],
+      "description": "3.7",
+      "$comment": "No defaults are given for list, default or chosen_by: all required (stricter reading). That default is one of the list's ids, and ids are unique, is the loader's check."
+    },
+    "alias_npc": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "npc"
+        },
+        "thing": {
+          "$ref": "#/$defs/local_id"
+        },
+        "fill": {
+          "enum": [
+            "spawn",
+            "giver",
+            "nearest"
+          ],
+          "default": "spawn"
+        },
+        "at": {
+          "$ref": "#/$defs/location_ref",
+          "default": "world-spawn",
+          "description": "A location alias, or world-spawn."
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 16
+        },
+        "wander": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 0
+        },
+        "unharmable": {
+          "type": "boolean",
+          "default": false
+        },
+        "refill": {
+          "enum": [
+            "respawn-home",
+            "pick-another",
+            "fail-quest"
+          ]
+        },
+        "despawn": {
+          "type": "boolean",
+          "$comment": "Default true with fill: spawn, false otherwise; a JSON Schema default can't depend on fill."
+        },
+        "exclusive": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "thing",
+        "refill"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "refill": {
+                "const": "pick-another"
+              }
+            },
+            "required": [
+              "refill"
+            ]
+          },
+          "then": {
+            "required": [
+              "fill"
+            ],
+            "properties": {
+              "fill": {
+                "const": "nearest"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "fill": {
+                "const": "nearest"
+              }
+            },
+            "required": [
+              "fill"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "exclusive": false
+            }
+          }
+        }
+      ],
+      "description": "6.1",
+      "$comment": "exclusive is 'with fill: nearest': refused otherwise (stricter reading). fill: ask is reserved (13), refused."
+    },
+    "alias_location": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "location"
+        },
+        "anchor": {
+          "enum": [
+            "world-spawn",
+            "player",
+            "alias",
+            "place",
+            "site",
+            "prefab",
+            "nearest"
+          ],
+          "default": "world-spawn"
+        },
+        "of": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -9007199254740992,
+            "maximum": 9007199254740992
+          },
+          "minItems": 2,
+          "maxItems": 3,
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "$comment": "Written [x, y, z]; read as 2 to 3 whole numbers, as a position (4), so a 2D game fits."
+        },
+        "place": {
+          "$ref": "#/$defs/local_id"
+        },
+        "site": {
+          "type": "object",
+          "description": "A query for Hal's Mapper's findSites, passed through unread."
+        },
+        "prefab": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Prefab kinds (folder prefixes)."
+        },
+        "near": {
+          "$ref": "#/$defs/location_ref",
+          "description": "Search outward from this alias. Default: the quest's starting player."
+        },
+        "movable": {
+          "type": "boolean",
+          "default": true
+        },
+        "nearest": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "ore",
+                "block",
+                "fluid",
+                "mob",
+                "spawner"
+              ]
+            }
+          },
+          "description": "Passed to Hal's Mapper's findNearest; keys besides kind are its own, unread."
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "anchor": {
+                "const": "alias"
+              }
+            },
+            "required": [
+              "anchor"
+            ]
+          },
+          "then": {
+            "required": [
+              "of"
+            ]
+          },
+          "else": {
+            "properties": {
+              "of": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "anchor": {
+                "const": "place"
+              }
+            },
+            "required": [
+              "anchor"
+            ]
+          },
+          "then": {
+            "required": [
+              "place"
+            ]
+          },
+          "else": {
+            "properties": {
+              "place": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "anchor": {
+                "const": "site"
+              }
+            },
+            "required": [
+              "anchor"
+            ]
+          },
+          "then": {
+            "required": [
+              "site"
+            ]
+          },
+          "else": {
+            "properties": {
+              "site": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "anchor": {
+                "const": "prefab"
+              }
+            },
+            "required": [
+              "anchor"
+            ]
+          },
+          "then": {
+            "required": [
+              "prefab"
+            ]
+          },
+          "else": {
+            "properties": {
+              "prefab": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "anchor": {
+                "const": "nearest"
+              }
+            },
+            "required": [
+              "anchor"
+            ]
+          },
+          "then": {
+            "required": [
+              "nearest"
+            ]
+          },
+          "else": {
+            "properties": {
+              "nearest": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "anchor": {
+                "enum": [
+                  "site",
+                  "prefab",
+                  "nearest"
+                ]
+              }
+            },
+            "required": [
+              "anchor"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "near": false
+            }
+          }
+        }
+      ],
+      "description": "6.2",
+      "$comment": "of, place, site, prefab and nearest have no default: required with their anchor, refused otherwise. near only with site, prefab or nearest. Place names read as local ids. site and nearest's other keys are Hal's Mapper's, so open."
+    },
+    "alias_area": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "area"
+        },
+        "shape": {
+          "enum": [
+            "sphere",
+            "box",
+            "cylinder"
+          ]
+        },
+        "centre": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740992
+          },
+          "minItems": 2,
+          "maxItems": 3
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "shape",
+        "centre"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "shape": {
+                "const": "sphere"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "radius"
+            ],
+            "properties": {
+              "size": false,
+              "height": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "shape": {
+                "const": "box"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "size"
+            ],
+            "properties": {
+              "radius": false,
+              "height": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "shape": {
+                "const": "cylinder"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "radius",
+              "height"
+            ],
+            "properties": {
+              "size": false
+            }
+          }
+        }
+      ],
+      "description": "6.3",
+      "$comment": "Each shape's fields required for it and refused for the others (stricter reading of the 'sphere, cylinder' / 'box' column)."
+    },
+    "alias_route": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "route"
+        },
+        "fill": {
+          "enum": [
+            "halsmapper",
+            "places",
+            "aliases"
+          ]
+        },
+        "from": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "to": {
+          "$ref": "#/$defs/location_ref"
+        },
+        "query": {
+          "type": "object",
+          "description": "Hal's Mapper's keys, passed through unread."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1,
+          "description": "With fill: places: place names from the binding."
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 1,
+          "description": "With fill: aliases: location aliases."
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992,
+          "default": 1
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992,
+          "default": 20
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "fill"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "fill": {
+                "const": "halsmapper"
+              }
+            },
+            "required": [
+              "fill"
+            ]
+          },
+          "then": {
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "else": {
+            "properties": {
+              "from": false,
+              "to": false,
+              "query": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "fill": {
+                "const": "places"
+              }
+            },
+            "required": [
+              "fill"
+            ]
+          },
+          "then": {
+            "required": [
+              "places"
+            ]
+          },
+          "else": {
+            "properties": {
+              "places": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "fill": {
+                "const": "aliases"
+              }
+            },
+            "required": [
+              "fill"
+            ]
+          },
+          "then": {
+            "required": [
+              "aliases"
+            ]
+          },
+          "else": {
+            "properties": {
+              "aliases": false
+            }
+          }
+        }
+      ],
+      "description": "6.4",
+      "$comment": "6.4 doesn't name the field that holds the list for fill: places and fill: aliases; read as a field named like the fill value (places, aliases). optional isn't in 6.4's table but its text says 'unless the route is optional (as 6.2)': allowed. min <= max is the loader's check. from and to have no default: required with halsmapper."
+    },
+    "alias_player": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "player"
+        },
+        "who": {
+          "const": "starter",
+          "$comment": "who: occasion is reserved for a later 1.x (13)."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "who"
+      ],
+      "description": "6.5"
+    },
+    "alias": {
+      "description": "Section 6: dispatched on kind.",
+      "$comment": "Alias kinds settlement and item are reserved for a later 1.x (13), refused.",
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "npc",
+            "location",
+            "area",
+            "route",
+            "player"
+          ],
+          "not": {
+            "enum": [
+              "settlement",
+              "item"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "npc"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/alias_npc"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "location"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/alias_location"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "area"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/alias_area"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "route"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/alias_route"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "player"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/alias_player"
+          }
+        }
+      ]
+    },
+    "thing_body": {
+      "description": "Section 4 thing bodies. Whether a body fits the thing's kind is a cross-file check.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "$ref": "#/$defs/game_id"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "item"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "pick": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "$ref": "#/$defs/game_id"
+                  },
+                  "weight": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740992
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "item",
+                  "weight"
+                ]
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "pick"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "match": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "item": {
+                        "$ref": "#/$defs/game_id"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "item"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "tag"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "match"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "block": {
+              "$ref": "#/$defs/game_id"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "block"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "match": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "block": {
+                        "$ref": "#/$defs/game_id"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "block"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "tag"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "match"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "npc": {
+              "$ref": "#/$defs/game_id"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "npc"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "match": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "npc": {
+                        "$ref": "#/$defs/game_id"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "npc"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "tag"
+                    ]
+                  }
+                ]
+              },
+              "minItems": 1
+            },
+            "spawn": {
+              "$ref": "#/$defs/game_id"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "match"
+          ]
+        }
+      ],
+      "$comment": "pick weights have no stated default: required. A match list holds one kind of id (item, block or npc) plus tags; spawn only on an npc description. A match of tags alone fits items, block or npc: the thing's declared kind decides (cross-file)."
+    },
+    "binding_body": {
+      "type": "object",
+      "properties": {
+        "things": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/thing_body"
+          }
+        },
+        "places": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/position"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "things"
+      ],
+      "description": "An inline binding (3, bindings.<game>): a binding file's things and places."
+    },
+    "quest_file": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "questgenerator.quests"
+        },
+        "format_version": {
+          "type": "string",
+          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
+          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+        },
+        "kind": {
+          "const": "quest"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "main",
+                "side",
+                "epic",
+                "occasion",
+                "daily"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+            }
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/text_key"
+        },
+        "summary": {
+          "$ref": "#/$defs/text_key"
+        },
+        "silent": {
+          "type": "boolean",
+          "default": false
+        },
+        "banners": {
+          "enum": [
+            "all",
+            "end",
+            "none"
+          ],
+          "default": "all"
+        },
+        "modes": {
+          "$ref": "#/$defs/modes"
+        },
+        "zone": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740992
+        },
+        "band": {
+          "enum": [
+            "errand",
+            "standard",
+            "hard",
+            "boss"
+          ]
+        },
+        "scope": {
+          "$ref": "#/$defs/scope"
+        },
+        "availability": {
+          "$ref": "#/$defs/availability"
+        },
+        "engines": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "rewards",
+              "effects"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "things": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/thing_decl"
+          }
+        },
+        "items": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/quest_item"
+          }
+        },
+        "facts": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/fact_decl"
+          }
+        },
+        "aliases": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/alias"
+          }
+        },
+        "setup": {
+          "$ref": "#/$defs/actions"
+        },
+        "cleanup": {
+          "$ref": "#/$defs/actions"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "minItems": 1
+        },
+        "exports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/local_id"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "time_limit": {
+          "$ref": "#/$defs/duration"
+        },
+        "bindings": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/game_name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/binding_body"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "format_version",
+        "kind",
+        "id",
+        "type",
+        "title",
+        "scope",
+        "availability",
+        "steps"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "silent": {
+                  "const": true
+                }
+              },
+              "required": [
+                "silent"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "zone",
+              "band"
+            ],
+            "properties": {
+              "steps": {
+                "contains": {
+                  "required": [
+                    "terminal"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "steps"
+            ],
+            "properties": {
+              "steps": {
+                "contains": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "rewards"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "choices"
+                      ],
+                      "properties": {
+                        "choices": {
+                          "contains": {
+                            "required": [
+                              "rewards"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "zone",
+              "band"
+            ]
+          }
+        }
+      ],
+      "description": "Section 3: kind quest.",
+      "$comment": "zone and band are required unless the quest is silent with no rewards (3, 3.6); 'rewards' read as rewards lists on steps or options (7.3, 7.4), not give actions. A silent quest needs no terminal step (3.6, 7)."
+    },
+    "binding_file": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "questgenerator.quests"
+        },
+        "format_version": {
+          "type": "string",
+          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
+          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+        },
+        "kind": {
+          "const": "binding"
+        },
+        "quest": {
+          "$ref": "#/$defs/local_id"
+        },
+        "game": {
+          "$ref": "#/$defs/game_name"
+        },
+        "things": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/thing_body"
+          }
+        },
+        "places": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/position"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "format_version",
+        "kind",
+        "quest",
+        "game",
+        "things"
+      ],
+      "description": "Section 4: kind binding."
+    },
+    "giver_file": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "questgenerator.quests"
+        },
+        "format_version": {
+          "type": "string",
+          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
+          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+        },
+        "kind": {
+          "const": "giver"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "npc": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/game_name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/game_id"
+          },
+          "minProperties": 1
+        },
+        "offers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/content_id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "trigger": {
+          "enum": [
+            "use",
+            "approach"
+          ],
+          "default": "use"
+        },
+        "radius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740992,
+          "default": 6
+        },
+        "pick": {
+          "enum": [
+            "menu",
+            "random"
+          ],
+          "default": "menu"
+        },
+        "dialogue": {
+          "$ref": "#/$defs/content_id"
+        },
+        "cooldown": {
+          "$ref": "#/$defs/duration"
+        },
+        "name": {
+          "$ref": "#/$defs/text_key"
+        },
+        "place": {
+          "enum": [
+            "none",
+            "spawn",
+            "prefab"
+          ],
+          "default": "none"
+        },
+        "prefab_kind": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "format_version",
+        "kind",
+        "id",
+        "npc"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "trigger": {
+                "const": "approach"
+              }
+            },
+            "required": [
+              "trigger"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "radius": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "place": {
+                "const": "prefab"
+              }
+            },
+            "required": [
+              "place"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "prefab_kind": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "place": {
+                "const": "prefab"
+              }
+            },
+            "required": [
+              "place"
+            ]
+          },
+          "then": {
+            "required": [
+              "prefab_kind"
+            ]
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "pick": {
+                  "const": "random"
+                }
+              },
+              "required": [
+                "pick"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "dialogue"
+            ]
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "offers"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "dialogue"
+            ]
+          }
+        }
+      ],
+      "description": "Section 9: kind giver.",
+      "$comment": "Section 9's table leaves format, format_version, kind unmarked; 1.1 says every file carries them, so they're required. dialogue is required with pick: menu (the default) and with no offers. offers, when present, is non-empty."
+    },
+    "choice": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "$ref": "#/$defs/text_key"
+        },
+        "requires": {
+          "$ref": "#/$defs/condition"
+        },
+        "hint": {
+          "$ref": "#/$defs/text_key"
+        },
+        "keyword": {
+          "$ref": "#/$defs/text_key"
+        },
+        "cooldown": {
+          "$ref": "#/$defs/duration"
+        },
+        "actions": {
+          "$ref": "#/$defs/actions"
+        },
+        "goto": {
+          "$ref": "#/$defs/local_id"
+        },
+        "offer": {
+          "$ref": "#/$defs/content_id"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "line"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "hint"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "requires"
+                ]
+              },
+              {
+                "required": [
+                  "cooldown"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "description": "Section 10: a choice.",
+      "$comment": "hint is shown 'when requires is false or it's on cooldown'; stricter reading: refused with neither requires nor cooldown. show_disabled is gone (replaced by hint): refused as unknown."
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "$ref": "#/$defs/text_key"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/choice"
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "line"
+      ],
+      "description": "Section 10: a node."
+    },
+    "dialogue_file": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "questgenerator.quests"
+        },
+        "format_version": {
+          "type": "string",
+          "pattern": "^(1\\.(0|[1-9][0-9]*)|0\\.1)$",
+          "$comment": "1.1: \"1.0\" for files written to 1.0; \"0.1\" (the draft) is read as 1.0. A newer major is refused; a newer minor loads (and its unknown fields are refused anyway)."
+        },
+        "kind": {
+          "const": "dialogue"
+        },
+        "id": {
+          "$ref": "#/$defs/local_id"
+        },
+        "quest": {
+          "$ref": "#/$defs/local_id",
+          "description": "A quest of your own mod's whose facts, steps, options, aliases and items the dialogue may name."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "requires": {
+                "$ref": "#/$defs/condition"
+              },
+              "node": {
+                "$ref": "#/$defs/local_id"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "node"
+            ]
+          },
+          "minItems": 1
+        },
+        "nodes": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/local_id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/node"
+          },
+          "minProperties": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "format_version",
+        "kind",
+        "id",
+        "entries",
+        "nodes"
+      ],
+      "description": "Section 10: kind dialogue.",
+      "$comment": "An entry's requires is optional ('or has none')."
+    }
+  }
+}

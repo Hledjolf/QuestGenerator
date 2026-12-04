@@ -1,0 +1,55 @@
+// QuestGenerator's dialogue window (release-1.0.md, "The dialogue window"): who's speaking, what they say, and the
+// answers as buttons. Answers are appended into #Answers from ListRow.ui. Keywords and numbers said in chat still
+// work. A label that wraps never has a fixed height: it grows with its text.
+$C = "../Common.ui";
+
+$C.@PageOverlay {}
+
+$C.@Container {
+  Anchor: (Width: 760, Height: 560);
+
+  #Title {
+    Group {
+      $C.@Title {
+        @Text = "Talk";
+      }
+    }
+  }
+
+  #Content {
+    LayoutMode: Top;
+
+    Label #Speaker {
+      Text: "";
+      Anchor: (Height: 30, Bottom: 6);
+      Style: (FontSize: 22, RenderBold: true, VerticalAlignment: Center);
+    }
+
+    Label #Line {
+      Text: "";
+      Anchor: (Bottom: 10);
+      Style: (FontSize: 16, TextColor: #ffffff(0.9), Wrap: true);
+    }
+
+    Label #Note {
+      Text: "";
+      Anchor: (Bottom: 8);
+      Style: (FontSize: 13, TextColor: #878e9c, Wrap: true);
+    }
+
+    Group #Answers {
+      FlexWeight: 1;
+      LayoutMode: TopScrolling;
+      ScrollbarStyle: $C.@DefaultScrollbarStyle;
+      Padding: (Right: 8);
+    }
+
+    Label #Footer {
+      Text: "You can also say an answer's [word] or number in chat.";
+      Anchor: (Height: 20, Top: 6);
+      Style: (FontSize: 12, TextColor: #878e9c, VerticalAlignment: Center);
+    }
+  }
+}
+
+$C.@BackButton {}

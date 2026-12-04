@@ -1,0 +1,62 @@
+// The Quest Log's Start buttons: one per mode, then the modes coming later, greyed with their note ("Hard (For
+// future release)", which needs two lines). Four at most, 4 x 172 = 688 pixels, inside the right pane's ~720
+// (1100 - 340 - padding). The model sets each one's text and hides the ones it doesn't use. The text is centred
+// up and down in the button's 42 inner pixels (2026-11-17 playtest, s3.1).
+$C = "../Common.ui";
+
+Group {
+  LayoutMode: Left;
+  Anchor: (Height: 56);
+
+  Button #B1 {
+    Anchor: (Width: 168, Height: 52, Right: 4);
+    LayoutMode: Top;
+    Padding: (Horizontal: 6, Vertical: 5);
+    Style: (...$C.@SecondaryButtonStyle);
+
+    Label #Label {
+      Text: "";
+      Anchor: (Height: 42);
+      Style: (...$C.@SmallSecondaryButtonLabelStyle, VerticalAlignment: Center, Wrap: true);
+    }
+  }
+
+  Button #B2 {
+    Anchor: (Width: 168, Height: 52, Right: 4);
+    LayoutMode: Top;
+    Padding: (Horizontal: 6, Vertical: 5);
+    Style: (...$C.@SecondaryButtonStyle);
+
+    Label #Label {
+      Text: "";
+      Anchor: (Height: 42);
+      Style: (...$C.@SmallSecondaryButtonLabelStyle, VerticalAlignment: Center, Wrap: true);
+    }
+  }
+
+  Button #B3 {
+    Anchor: (Width: 168, Height: 52, Right: 4);
+    LayoutMode: Top;
+    Padding: (Horizontal: 6, Vertical: 5);
+    Style: (...$C.@SecondaryButtonStyle);
+
+    Label #Label {
+      Text: "";
+      Anchor: (Height: 42);
+      Style: (...$C.@SmallSecondaryButtonLabelStyle, VerticalAlignment: Center, Wrap: true);
+    }
+  }
+
+  Button #B4 {
+    Anchor: (Width: 168, Height: 52, Right: 4);
+    LayoutMode: Top;
+    Padding: (Horizontal: 6, Vertical: 5);
+    Style: (...$C.@SecondaryButtonStyle);
+
+    Label #Label {
+      Text: "";
+      Anchor: (Height: 42);
+      Style: (...$C.@SmallSecondaryButtonLabelStyle, VerticalAlignment: Center, Wrap: true);
+    }
+  }
+}

@@ -1,0 +1,34 @@
+// "Add a step" under the steps on the left: a dropdown of step kinds and a button that sends its value. Narrow,
+// for the 288-pixel list column: no label, the dropdown 190 wide, the button 80.
+$C = "../Common.ui";
+
+Group {
+  LayoutMode: Left;
+  Anchor: (Top: 6, Bottom: 6);
+
+
+  $C.@DropdownBox #Input {
+    Anchor: (Width: 190, Height: 32, Right: 4);
+
+    // Vanilla uppercases every dropdown text; keep the case, because values are sent as shown.
+    Style: (
+      ...$C.@DefaultDropdownBoxStyle,
+      LabelStyle: (...$C.@DefaultDropdownBoxLabelStyle, RenderUppercase: false),
+      EntryLabelStyle: (...$C.@DefaultDropdownBoxEntryLabelStyle, RenderUppercase: false),
+      NoItemsLabelStyle: (...$C.@DefaultDropdownBoxEntryLabelStyle, TextColor: #b7cedd(0.5), RenderUppercase: false),
+      SelectedEntryLabelStyle: (...$C.@DefaultDropdownBoxEntryLabelStyle, RenderBold: true, RenderUppercase: false)
+    );
+  }
+
+  Button #Button {
+    Anchor: (Width: 80, Left: 4);
+    LayoutMode: Top;
+    Padding: (Horizontal: 8, Vertical: 7);
+    Style: (...$C.@SecondaryButtonStyle);
+
+    Label #Label {
+      Text: "Add";
+      Style: (...$C.@SmallSecondaryButtonLabelStyle, Wrap: false);
+    }
+  }
+}

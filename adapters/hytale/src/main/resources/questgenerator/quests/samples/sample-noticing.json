@@ -1,0 +1,93 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-noticing",
+  "type": "side",
+  "title": "questgenerator.sample.9.title",
+  "summary": "questgenerator.sample.9.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "things": {
+    "bench": {
+      "kind": "block"
+    }
+  },
+  "steps": [
+    {
+      "id": "think",
+      "journal": "questgenerator.sample.9.think",
+      "choices": [
+        {
+          "id": "remember",
+          "requires": {
+            "type": "step",
+            "quest": "sample-noticing-notes",
+            "step": "used_bench",
+            "is": "complete"
+          },
+          "on": {
+            "type": "wait",
+            "for": "3s"
+          },
+          "show": "questgenerator.sample.9.remember.show",
+          "actions": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.9.remembered"
+            }
+          ]
+        },
+        {
+          "id": "now",
+          "on": {
+            "type": "use",
+            "block": "bench"
+          },
+          "show": "questgenerator.sample.9.now.show"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "think",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.9.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.9.reward"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "bench": {
+          "block": "Bench_WorkBench"
+        }
+      }
+    }
+  }
+}

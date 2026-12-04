@@ -1,0 +1,19 @@
+// One quest in the list on the left. The selected one is disabled. A plain Button with a Label inside, so long
+// titles wrap and the row grows (the pattern Generous Operator and CommandDeck use).
+$C = "../Common.ui";
+
+Group {
+  LayoutMode: Top;
+  Anchor: (Bottom: 3);
+
+  Button #Button {
+    LayoutMode: Top;
+    Padding: (Horizontal: 16, Vertical: 7);
+    Style: (...$C.@SecondaryButtonStyle);
+
+    Label #Label {
+      Text: "";
+      Style: (...$C.@SmallSecondaryButtonLabelStyle, Wrap: true, ShrinkTextToFit: false);
+    }
+  }
+}

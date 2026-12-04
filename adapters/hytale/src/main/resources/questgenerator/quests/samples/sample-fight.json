@@ -1,0 +1,167 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-fight",
+  "type": "side",
+  "title": "questgenerator.sample.5.title",
+  "summary": "questgenerator.sample.5.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards",
+    "effects"
+  ],
+  "things": {
+    "quarry": {
+      "kind": "npc"
+    }
+  },
+  "steps": [
+    {
+      "id": "fight",
+      "journal": "questgenerator.sample.5.fight",
+      "choices": [
+        {
+          "id": "won",
+          "on": {
+            "type": "kill",
+            "thing": "quarry",
+            "count": 5
+          },
+          "show": "questgenerator.sample.5.fight.show",
+          "hint": "questgenerator.sample.5.fight.hint"
+        },
+        {
+          "id": "fell",
+          "on": {
+            "type": "die"
+          },
+          "hidden": true,
+          "actions": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.5.fell"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "again",
+      "journal": "questgenerator.sample.5.again",
+      "requires": {
+        "type": "chosen",
+        "option": "fight/fell",
+        "is": "chosen"
+      },
+      "objectives": [
+        {
+          "type": "kill",
+          "thing": "quarry",
+          "count": 2,
+          "show": "questgenerator.sample.5.again.show"
+        }
+      ]
+    },
+    {
+      "id": "shot",
+      "journal": "questgenerator.sample.5.shot",
+      "requires": {
+        "type": "any",
+        "of": [
+          {
+            "type": "chosen",
+            "option": "fight/won",
+            "is": "chosen"
+          },
+          {
+            "type": "step",
+            "step": "again",
+            "is": "complete"
+          }
+        ]
+      },
+      "objectives": [
+        {
+          "type": "kill",
+          "thing": "quarry",
+          "cause": [
+            "projectile"
+          ],
+          "count": 1,
+          "show": "questgenerator.sample.5.shot.show",
+          "hint": "questgenerator.sample.5.shot.hint"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "shot",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.5.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.5.reward"
+        },
+        {
+          "effect": "Hledjolf:QuestGenerator/hearty",
+          "to": "all",
+          "reason": "questgenerator.sample.5.reward"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "quarry": {
+          "match": [
+            {
+              "tag": "hytale:group=Prey"
+            },
+            {
+              "tag": "hytale:group=PreyBig"
+            },
+            {
+              "tag": "hytale:group=Critters"
+            },
+            {
+              "tag": "hytale:group=Vermin"
+            },
+            {
+              "tag": "hytale:group=Predators"
+            },
+            {
+              "tag": "hytale:group=PredatorsBig"
+            },
+            {
+              "tag": "hytale:group=Birds"
+            },
+            {
+              "tag": "hytale:group=Undead"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

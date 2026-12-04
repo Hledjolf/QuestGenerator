@@ -1,0 +1,8 @@
+// A hint or a quiet note: grey, smaller.
+$C = "../Common.ui";
+
+Label {
+  Text: "";
+  Anchor: (Left: 24, Bottom: 6);
+  Style: (FontSize: 13, TextColor: #878e9c, Wrap: true);
+}

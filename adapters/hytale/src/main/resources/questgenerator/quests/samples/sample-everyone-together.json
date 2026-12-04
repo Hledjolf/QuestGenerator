@@ -1,0 +1,123 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-everyone-together",
+  "type": "side",
+  "title": "questgenerator.sample.10.title",
+  "summary": "questgenerator.sample.10.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "shared",
+    "finish": "collective",
+    "setup": "shared",
+    "join": "all-online"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards",
+    "effects"
+  ],
+  "facts": {
+    "broken": {
+      "type": "number"
+    }
+  },
+  "things": {
+    "stone": {
+      "kind": "block"
+    }
+  },
+  "steps": [
+    {
+      "id": "break",
+      "journal": "questgenerator.sample.10.break",
+      "objectives": [
+        {
+          "type": "break",
+          "block": "stone",
+          "count": 100,
+          "count_into": "broken",
+          "leaderboard": 3,
+          "show": "questgenerator.sample.10.break.show",
+          "hint": "questgenerator.sample.10.break.hint"
+        }
+      ],
+      "timer": {
+        "duration": "30m",
+        "on_expire": "fail"
+      }
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "break",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.10.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.10.reward"
+        },
+        {
+          "effect": "Hledjolf:QuestGenerator/champion",
+          "to": "top",
+          "n": 3,
+          "tally": "broken",
+          "ties": "all",
+          "reason": "questgenerator.sample.10.champion"
+        }
+      ]
+    },
+    {
+      "id": "too_slow",
+      "terminal": "failed",
+      "requires": {
+        "type": "step",
+        "step": "break",
+        "is": "failed"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.10.failed"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "stone": {
+          "match": [
+            {
+              "block": "Rock_Stone"
+            },
+            {
+              "block": "Rock_Stone_Cobble"
+            },
+            {
+              "block": "Rock_Stone_Mossy"
+            },
+            {
+              "block": "Rock_Stone_Cobble_Mossy"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

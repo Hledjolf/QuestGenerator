@@ -1,0 +1,8 @@
+// A finished objective line, in green.
+$C = "../Common.ui";
+
+Label {
+  Text: "";
+  Anchor: (Left: 12, Bottom: 4);
+  Style: (FontSize: 15, TextColor: #8fd18f, Wrap: true);
+}

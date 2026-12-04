@@ -1,0 +1,161 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-talk-and-choose",
+  "type": "side",
+  "title": "questgenerator.sample.7.title",
+  "summary": "questgenerator.sample.7.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "things": {
+    "kweebec": {
+      "kind": "npc"
+    }
+  },
+  "aliases": {
+    "me": {
+      "kind": "location",
+      "anchor": "player"
+    },
+    "villager": {
+      "kind": "npc",
+      "thing": "kweebec",
+      "fill": "nearest",
+      "at": "me",
+      "refill": "pick-another",
+      "within": 48
+    }
+  },
+  "steps": [
+    {
+      "id": "talk",
+      "journal": "questgenerator.sample.7.talk",
+      "requires": {
+        "type": "filled",
+        "alias": "villager"
+      },
+      "objectives": [
+        {
+          "type": "use",
+          "target": "villager",
+          "show": "questgenerator.sample.7.talk.show",
+          "hint": "questgenerator.sample.7.talk.hint"
+        }
+      ]
+    },
+    {
+      "id": "say",
+      "journal": "questgenerator.sample.7.say",
+      "requires": {
+        "type": "any",
+        "of": [
+          {
+            "type": "step",
+            "step": "talk",
+            "is": "complete"
+          },
+          {
+            "type": "not",
+            "of": {
+              "type": "filled",
+              "alias": "villager"
+            }
+          }
+        ]
+      },
+      "objectives": [
+        {
+          "type": "speak",
+          "phrase": "questgenerator.sample.7.phrase",
+          "show": "questgenerator.sample.7.say.show",
+          "hint": "questgenerator.sample.7.say.hint"
+        }
+      ]
+    },
+    {
+      "id": "choose",
+      "journal": "questgenerator.sample.7.choose",
+      "requires": {
+        "type": "step",
+        "step": "say",
+        "is": "complete"
+      },
+      "choices": [
+        {
+          "id": "left",
+          "on": {
+            "type": "speak",
+            "phrase": "questgenerator.sample.7.left"
+          },
+          "show": "questgenerator.sample.7.choose.left",
+          "actions": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.7.went_left"
+            }
+          ]
+        },
+        {
+          "id": "right",
+          "on": {
+            "type": "speak",
+            "phrase": "questgenerator.sample.7.right"
+          },
+          "show": "questgenerator.sample.7.choose.right",
+          "actions": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.7.went_right"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "choose",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.7.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.7.reward"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "kweebec": {
+          "match": [
+            {
+              "tag": "hytale:group=Kweebec"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

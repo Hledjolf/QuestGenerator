@@ -1,0 +1,130 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-explore",
+  "type": "side",
+  "title": "questgenerator.sample.6.title",
+  "summary": "questgenerator.sample.6.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards",
+    "effects"
+  ],
+  "steps": [
+    {
+      "id": "down",
+      "journal": "questgenerator.sample.6.down",
+      "objectives": [
+        {
+          "type": "wait",
+          "until": {
+            "type": "held",
+            "for": "30s",
+            "of": {
+              "type": "zone",
+              "tag": [
+                "core:cave"
+              ]
+            }
+          },
+          "show": "questgenerator.sample.6.down.show",
+          "hint": "questgenerator.sample.6.down.hint"
+        }
+      ],
+      "on_start": [
+        {
+          "do": "apply_effect",
+          "effect": "Hledjolf:QuestGenerator/lantern",
+          "ends_with_step": true
+        }
+      ]
+    },
+    {
+      "id": "discover",
+      "journal": "questgenerator.sample.6.discover",
+      "requires": {
+        "type": "step",
+        "step": "down",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "discover",
+          "zone": [
+            "Zone1_Tier1",
+            "Zone1_Tier2",
+            "Zone1_Tier3",
+            "Zone1_Temple",
+            "Zone1_Shore",
+            "Zone1_Shallow_Ocean",
+            "Zone2_Tier1",
+            "Zone2_Tier2",
+            "Zone2_Tier3",
+            "Zone2_Shore",
+            "Zone2_Shallow_Ocean",
+            "Zone3_Tier1",
+            "Zone3_Tier2",
+            "Zone3_Tier3",
+            "Zone3_Shore_Tier1",
+            "Zone3_Shore_Tier2",
+            "Zone3_Shore_Tier3",
+            "Zone4_Tier4",
+            "Zone4_Tier5",
+            "Zone4_Shore_Tier4",
+            "Zone4_Shore_Tier5",
+            "Oceans",
+            "ForgottenTemple"
+          ],
+          "show": "questgenerator.sample.6.discover.show"
+        }
+      ]
+    },
+    {
+      "id": "portal",
+      "journal": "questgenerator.sample.6.portal",
+      "requires": {
+        "type": "step",
+        "step": "discover",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "enter",
+          "show": "questgenerator.sample.6.portal.show",
+          "hint": "questgenerator.sample.6.portal.hint"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "portal",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.6.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.6.reward"
+        }
+      ]
+    }
+  ]
+}

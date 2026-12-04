@@ -1,0 +1,106 @@
+// QuestGenerator's quest constructor (constructor.md, section 5), copied from SpellCrafter's editor window so the
+// family's editors look and behave alike: on the left, the quest and its steps and "Add a step"; in the middle, the
+// quest written out and the readout; on the right, the chosen part's fields and the buttons. Rows are appended into
+// #List, #Rows and #Footer from the C*.ui documents in this folder. A label that wraps never has a fixed height.
+$C = "../Common.ui";
+
+$C.@PageOverlay {}
+
+$C.@Container {
+  Anchor: (Width: 1440, Height: 800);
+
+  #Title {
+    Group {
+      $C.@Title {
+        @Text = "Quest constructor";
+      }
+    }
+  }
+
+  #Content {
+    LayoutMode: Top;
+
+
+    Group #Body {
+      FlexWeight: 1;
+      LayoutMode: Left;
+
+      Group #Left {
+        Anchor: (Width: 300);
+        LayoutMode: Top;
+        Padding: (Right: 12);
+
+
+
+        Label #Count {
+          Text: "";
+          Anchor: (Height: 20, Bottom: 4);
+          Style: (FontSize: 13, TextColor: #878e9c, VerticalAlignment: Center);
+        }
+
+        Group #List {
+          FlexWeight: 1;
+          LayoutMode: TopScrolling;
+          ScrollbarStyle: $C.@DefaultScrollbarStyle;
+        }
+      }
+
+      // The quest written out (constructor.md section 5): read-only, regenerated after every edit, so it scrolls.
+      // The readout sits under it.
+      Group #Middle {
+        Anchor: (Width: 380);
+        LayoutMode: TopScrolling;
+        ScrollbarStyle: $C.@DefaultScrollbarStyle;
+        Padding: (Right: 12);
+
+        Label #Preview {
+          Text: "";
+          Style: (FontSize: 14, TextColor: #c9e3ff, Wrap: true);
+        }
+
+        Label #PreviewNote {
+          Text: "";
+          Anchor: (Top: 8);
+          Style: (FontSize: 13, TextColor: #96a9be, Wrap: true);
+        }
+      }
+
+      Group #Right {
+        FlexWeight: 1;
+        LayoutMode: Top;
+
+        Label #Heading {
+          Text: "";
+          Anchor: (Height: 30);
+          Style: (FontSize: 22, RenderBold: true, VerticalAlignment: Center);
+        }
+
+        Label #Meta {
+          Text: "";
+          Anchor: (Bottom: 6);
+          Style: (FontSize: 13, TextColor: #878e9c, VerticalAlignment: Center, Wrap: true);
+        }
+
+        Group #Rows {
+          FlexWeight: 1;
+          LayoutMode: TopScrolling;
+          ScrollbarStyle: $C.@DefaultScrollbarStyle;
+          Padding: (Right: 8);
+        }
+
+        Label #Status {
+          Text: "";
+          Anchor: (Top: 4);
+          Style: (FontSize: 14, TextColor: #e8a93b, VerticalAlignment: Center, Wrap: true);
+        }
+
+        Group #Footer {
+          Anchor: (Height: 48, Top: 4);
+          LayoutMode: Top;
+        }
+      }
+    }
+  }
+}
+
+$C.@BackButton {}

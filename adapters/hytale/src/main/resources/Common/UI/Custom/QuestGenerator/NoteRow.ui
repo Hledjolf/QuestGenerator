@@ -1,0 +1,8 @@
+// A paragraph on the right: a journal line, a history line. It grows with its text.
+$C = "../Common.ui";
+
+Label {
+  Text: "";
+  Anchor: (Bottom: 6);
+  Style: (FontSize: 14, TextColor: #ffffff(0.85), Wrap: true);
+}

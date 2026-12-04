@@ -1,0 +1,15 @@
+{
+  "Group": "Hledjolf",
+  "Name": "QuestGenerator",
+  "Version": "${version}",
+  "Website": "https://github.com/Hledjolf/QuestGenerator",
+  "Description": "Quests built from parts: other mods ship quests as data files, QuestGenerator runs them. Rewards through Generous Operator, conditions through CommandDeck.",
+  "Authors": [
+    { "Name": "Hledjolf" }
+  ],
+  "Main": "questgenerator.hytale.QuestGeneratorPlugin",
+  "IncludesAssetPack": true,
+  "ServerVersion": "*",
+  "Dependencies": { "Hledjolf:CommandDeck": ">=1.3.0", ${goRequired}"ModSettingsManager:ModSettingsManager": ">=1.0.2" },
+  "OptionalDependencies": { ${goOptional}"Hledjolf:BuffEffects": ">=1.0.1", "Hledjolf:HalsMapper": "*" }
+}

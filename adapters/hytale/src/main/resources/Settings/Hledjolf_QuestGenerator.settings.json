@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "plugin": "Hledjolf:QuestGenerator",
+  "config": "config.json",
+  "sections": [ { "id": "quests", "label": "Quests" } ],
+  "keys": {
+    "QuestSamples": {
+      "label": "Sample quests",
+      "description": "QuestGenerator's own short sample quests, in the Quest Log's Samples tab. Off: they aren't listed or started; ones already running finish.",
+      "section": "quests", "type": "bool", "default": true, "restart": false
+    },
+    "QuestHints": {
+      "label": "Hints",
+      "description": "Hints under objectives and greyed answers in dialogue. Off: no hint text, and answers that aren't available yet are hidden instead of greyed.",
+      "section": "quests", "type": "bool", "default": true, "restart": false
+    },
+    "QuestMarkers": {
+      "label": "Map markers",
+      "description": "Map markers quests put on places (drawn by Hal's Mapper). Off: no quest puts a marker on the map; the Quest Log and the tracker still say where things are.",
+      "section": "quests", "type": "bool", "default": true, "restart": false
+    }
+  }
+}

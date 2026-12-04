@@ -1,0 +1,139 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-weather-and-moon",
+  "type": "side",
+  "title": "questgenerator.sample.8.title",
+  "summary": "questgenerator.sample.8.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "steps": [
+    {
+      "id": "watch",
+      "journal": "questgenerator.sample.8.watch",
+      "choices": [
+        {
+          "id": "full_moon",
+          "hidden": true,
+          "on": {
+            "type": "wait",
+            "until": {
+              "type": "held",
+              "for": "5s",
+              "of": {
+                "type": "all",
+                "of": [
+                  {
+                    "type": "in_area",
+                    "min": [
+                      -100000000,
+                      150,
+                      -100000000
+                    ],
+                    "max": [
+                      100000000,
+                      100000,
+                      100000000
+                    ]
+                  },
+                  {
+                    "type": "is_night"
+                  },
+                  {
+                    "type": "hytale.moon_phase",
+                    "phase": [
+                      "full"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "actions": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.8.full_moon"
+            }
+          ]
+        },
+        {
+          "id": "seen",
+          "on": {
+            "type": "wait",
+            "until": {
+              "type": "held",
+              "for": "10s",
+              "of": {
+                "type": "all",
+                "of": [
+                  {
+                    "type": "in_area",
+                    "min": [
+                      -100000000,
+                      150,
+                      -100000000
+                    ],
+                    "max": [
+                      100000000,
+                      100000,
+                      100000000
+                    ]
+                  },
+                  {
+                    "type": "any",
+                    "of": [
+                      {
+                        "type": "weather",
+                        "category": [
+                          "core:rain"
+                        ]
+                      },
+                      {
+                        "type": "is_night"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "show": "questgenerator.sample.8.watch.show",
+          "hint": "questgenerator.sample.8.watch.hint"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "watch",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.8.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.8.reward"
+        }
+      ]
+    }
+  ]
+}

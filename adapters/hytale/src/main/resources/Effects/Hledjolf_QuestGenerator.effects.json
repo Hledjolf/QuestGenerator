@@ -1,0 +1,413 @@
+{
+  "format": "buffeffects.effects",
+  "format_version": "1.0",
+  "mod": {
+    "id": "Hledjolf:QuestGenerator",
+    "name": "QuestGenerator",
+    "version": "1.0.0"
+  },
+  "effects": [
+    {
+      "id": "wayfarer",
+      "name": "lang:questgenerator.boon.wayfarer",
+      "description": "lang:questgenerator.boon.wayfarer.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 600
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 1200
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "speed",
+          "multiplier": 1.15
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Rocket_Boots.png" }
+      }
+    },
+    {
+      "id": "hearty",
+      "name": "lang:questgenerator.boon.hearty",
+      "description": "lang:questgenerator.boon.hearty.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 1200
+      },
+      "reapply": "refresh",
+      "on_death": "keep",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 2400
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "stat",
+          "stat": "health",
+          "op": "add",
+          "amount": 20
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "UI/StatusEffects/AddHealth/Medium.png" }
+      }
+    },
+    {
+      "id": "second_wind",
+      "name": "lang:questgenerator.boon.second_wind",
+      "description": "lang:questgenerator.boon.second_wind.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 300
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 600
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "regen",
+          "stat": "stamina",
+          "amount": 5,
+          "unit": "percent",
+          "interval": 2,
+          "breaks_on_hit": false
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "UI/StatusEffects/Stamina/Small.png" }
+      }
+    },
+    {
+      "id": "restoration",
+      "name": "lang:questgenerator.boon.restoration",
+      "description": "lang:questgenerator.boon.restoration.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "duration": {
+        "seconds": 0
+      },
+      "parts": [
+        {
+          "type": "instant",
+          "stat": "health",
+          "amount": 40,
+          "unit": "percent"
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "UI/StatusEffects/Health_Potion.png" }
+      }
+    },
+    {
+      "id": "lantern",
+      "name": "lang:questgenerator.boon.lantern",
+      "description": "lang:questgenerator.boon.lantern.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 1200,
+        "world": "dawn"
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 2400
+        }
+      },
+      "parts": [
+        {
+          "type": "light",
+          "color": "#dca",
+          "radius": 8
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Deco_Lantern.png" }
+      }
+    },
+    {
+      "id": "stoneskin",
+      "name": "lang:questgenerator.boon.stoneskin",
+      "description": "lang:questgenerator.boon.stoneskin.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 600
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 1200
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "resist",
+          "cause": "physical",
+          "amount": 0.15
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Rock_Stone.png" }
+      }
+    },
+    {
+      "id": "firewalker",
+      "name": "lang:questgenerator.boon.firewalker",
+      "description": "lang:questgenerator.boon.firewalker.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 600
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 1200
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "resist",
+          "cause": "fire",
+          "amount": 0.15
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Ingredient_Fire_Essence.png" }
+      }
+    },
+    {
+      "id": "featherfall",
+      "name": "lang:questgenerator.boon.featherfall",
+      "description": "lang:questgenerator.boon.featherfall.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 600
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 1200
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "resist",
+          "cause": "fall",
+          "amount": 0.15
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Ingredient_Feathers_Light.png" }
+      }
+    },
+    {
+      "id": "deep_breath",
+      "name": "lang:questgenerator.boon.deep_breath",
+      "description": "lang:questgenerator.boon.deep_breath.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 600
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 1200
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "resist",
+          "cause": "drowning",
+          "amount": 0.15
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Fish_Pufferfish_Item.png" }
+      }
+    },
+    {
+      "id": "keen_edge",
+      "name": "lang:questgenerator.boon.keen_edge",
+      "description": "lang:questgenerator.boon.keen_edge.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator"
+      ],
+      "cure_tags": [
+        "boon"
+      ],
+      "duration": {
+        "seconds": 300
+      },
+      "reapply": "refresh",
+      "caller_may_set": {
+        "duration": {
+          "min": 60,
+          "max": 600
+        },
+        "strength": {
+          "min": 0.5,
+          "max": 1.5
+        }
+      },
+      "parts": [
+        {
+          "type": "outgoing",
+          "cause": "physical",
+          "multiplier": 1.15
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Weapon_Sword_Iron.png" }
+      }
+    },
+    {
+      "id": "heros_glow",
+      "name": "lang:questgenerator.boon.heros_glow",
+      "description": "lang:questgenerator.boon.heros_glow.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator",
+        "cosmetic"
+      ],
+      "duration": {
+        "seconds": 1800
+      },
+      "reapply": "refresh",
+      "parts": [
+        {
+          "type": "light",
+          "color": "#986",
+          "radius": 2
+        }
+      ],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Ingredient_Bar_Gold.png" }
+      }
+    },
+    {
+      "id": "champion",
+      "name": "lang:questgenerator.boon.champion",
+      "description": "lang:questgenerator.boon.champion.desc",
+      "category": "Boons",
+      "tags": [
+        "boon",
+        "questgenerator",
+        "cosmetic"
+      ],
+      "duration": {
+        "world_days": 1
+      },
+      "reapply": "refresh",
+      "parts": [],
+      "bindings": {
+        "hytale": { "icon": "Icons/ItemsGenerated/Deco_Orbis_Trophy.png" }
+      }
+    }
+  ]
+}

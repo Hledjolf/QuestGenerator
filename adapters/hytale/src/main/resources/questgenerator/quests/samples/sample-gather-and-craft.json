@@ -1,0 +1,123 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-gather-and-craft",
+  "type": "side",
+  "title": "questgenerator.sample.1.title",
+  "summary": "questgenerator.sample.1.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "things": {
+    "logs": {
+      "kind": "items"
+    },
+    "torch": {
+      "kind": "item"
+    },
+    "torch_block": {
+      "kind": "block"
+    }
+  },
+  "steps": [
+    {
+      "id": "gather",
+      "journal": "questgenerator.sample.1.gather",
+      "objectives": [
+        {
+          "type": "collect",
+          "thing": "logs",
+          "count": 5,
+          "show": "questgenerator.sample.1.gather.show",
+          "hint": "questgenerator.sample.1.gather.hint"
+        }
+      ]
+    },
+    {
+      "id": "craft",
+      "journal": "questgenerator.sample.1.craft",
+      "requires": {
+        "type": "step",
+        "step": "gather",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "craft",
+          "thing": "torch",
+          "count": 4,
+          "show": "questgenerator.sample.1.craft.show",
+          "hint": "questgenerator.sample.1.craft.hint"
+        }
+      ]
+    },
+    {
+      "id": "place",
+      "journal": "questgenerator.sample.1.place",
+      "requires": {
+        "type": "step",
+        "step": "craft",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "place",
+          "block": "torch_block",
+          "count": 3,
+          "show": "questgenerator.sample.1.place.show"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "place",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.1.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.1.reward"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "logs": {
+          "match": [
+            {
+              "tag": "hytale:Type=Trunk"
+            }
+          ]
+        },
+        "torch": {
+          "item": "Furniture_Crude_Torch"
+        },
+        "torch_block": {
+          "block": "Furniture_Crude_Torch"
+        }
+      }
+    }
+  }
+}

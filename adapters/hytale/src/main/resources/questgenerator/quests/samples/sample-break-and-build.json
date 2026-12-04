@@ -1,0 +1,125 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.0",
+  "kind": "quest",
+  "id": "sample-break-and-build",
+  "type": "side",
+  "title": "questgenerator.sample.2.title",
+  "summary": "questgenerator.sample.2.summary",
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "command",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "things": {
+    "stone": {
+      "kind": "block"
+    },
+    "bench": {
+      "kind": "block"
+    }
+  },
+  "steps": [
+    {
+      "id": "break",
+      "journal": "questgenerator.sample.2.break",
+      "objectives": [
+        {
+          "type": "break",
+          "block": "stone",
+          "count": 10,
+          "show": "questgenerator.sample.2.break.show",
+          "hint": "questgenerator.sample.2.break.hint"
+        }
+      ]
+    },
+    {
+      "id": "place",
+      "journal": "questgenerator.sample.2.place",
+      "requires": {
+        "type": "step",
+        "step": "break",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "place",
+          "block": "bench",
+          "count": 1,
+          "show": "questgenerator.sample.2.place.show",
+          "hint": "questgenerator.sample.2.place.hint"
+        }
+      ]
+    },
+    {
+      "id": "use",
+      "journal": "questgenerator.sample.2.use",
+      "requires": {
+        "type": "step",
+        "step": "place",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "use",
+          "block": "bench",
+          "show": "questgenerator.sample.2.use.show"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "use",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.2.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.2.reward"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "stone": {
+          "match": [
+            {
+              "block": "Rock_Stone"
+            },
+            {
+              "block": "Rock_Stone_Cobble"
+            },
+            {
+              "block": "Rock_Stone_Mossy"
+            },
+            {
+              "block": "Rock_Stone_Cobble_Mossy"
+            }
+          ]
+        },
+        "bench": {
+          "block": "Bench_WorkBench"
+        }
+      }
+    }
+  }
+}

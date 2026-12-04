@@ -1,0 +1,107 @@
+// QuestGenerator's Quest Log (release-1.0.md, "The Quest Log"), built like Generous Operator's window. Tabs on top
+// (Active, Offered, Completed, Noticed, Server quests, Samples); on the left, the quests; on the right, the chosen quest: its summary, its steps
+// with their objective lines, and its history. Rows are appended into #List and #Rows from the other documents
+// in this folder. A label that wraps never has a fixed height: it grows with its text.
+$C = "../Common.ui";
+
+$C.@PageOverlay {}
+
+$C.@Container {
+  Anchor: (Width: 1100, Height: 720);
+
+  #Title {
+    Group {
+      $C.@Title {
+        @Text = "Quest Log";
+      }
+    }
+  }
+
+  #Content {
+    LayoutMode: Top;
+
+    Group #Tabs {
+      LayoutMode: Left;
+      Anchor: (Height: 40, Bottom: 6);
+
+      $C.@SmallSecondaryTextButton #TabActive {
+        @Text = "Active";
+        @Anchor = (Width: 140, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #TabOffered {
+        @Text = "Offered";
+        @Anchor = (Width: 140, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #TabCompleted {
+        @Text = "Completed";
+        @Anchor = (Width: 140, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #TabNoticed {
+        @Text = "Noticed";
+        @Anchor = (Width: 140, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #TabQuests {
+        @Text = "Server quests";
+        @Anchor = (Width: 180, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #TabSamples {
+        @Text = "Samples";
+        @Anchor = (Width: 140, Right: 6);
+      }
+    }
+
+    Group #Body {
+      FlexWeight: 1;
+      LayoutMode: Left;
+
+      Group #Left {
+        Anchor: (Width: 340);
+        LayoutMode: Top;
+        Padding: (Right: 12);
+
+        Label #Count {
+          Text: "";
+          Anchor: (Height: 20, Bottom: 4);
+          Style: (FontSize: 13, TextColor: #878e9c, VerticalAlignment: Center);
+        }
+
+        Group #List {
+          FlexWeight: 1;
+          LayoutMode: TopScrolling;
+          ScrollbarStyle: $C.@DefaultScrollbarStyle;
+        }
+      }
+
+      Group #Right {
+        FlexWeight: 1;
+        LayoutMode: Top;
+
+        Label #Heading {
+          Text: "";
+          Anchor: (Height: 30);
+          Style: (FontSize: 22, RenderBold: true, VerticalAlignment: Center);
+        }
+
+        Label #Meta {
+          Text: "";
+          Anchor: (Bottom: 8);
+          Style: (FontSize: 14, TextColor: #96a9be, Wrap: true);
+        }
+
+        Group #Rows {
+          FlexWeight: 1;
+          LayoutMode: TopScrolling;
+          ScrollbarStyle: $C.@DefaultScrollbarStyle;
+          Padding: (Right: 8);
+        }
+      }
+    }
+  }
+}
+
+$C.@BackButton {}

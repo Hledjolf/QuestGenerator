@@ -1,0 +1,8 @@
+// The heading over a block of the list on the left. It grows with its text.
+$C = "../Common.ui";
+
+Label {
+  Text: "";
+  Anchor: (Top: 8, Bottom: 4);
+  Style: (FontSize: 14, RenderBold: true, TextColor: #c9e3ff, Wrap: true);
+}
