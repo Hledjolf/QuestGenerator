@@ -219,6 +219,12 @@ final class Constructors {
         }
 
         @Override
+        public String rewardSize(String kit, long zone, String band) {
+            Rewards r = Rewards.current();
+            return r == null ? null : r.size(kit, Compiler.MOD, zone, band);
+        }
+
+        @Override
         public Double boonSteps(String effect) {
             QuestGeneratorPlugin pl = QuestGeneratorPlugin.instance();
             HytaleHost h = pl == null ? null : pl.host();

@@ -23,9 +23,14 @@ public final class ContentLoader {
     /** The format id every file carries, which is also the contract id. */
     public static final String FORMAT = "questgenerator.quests";
     public static final int MAJOR = 1;
-    public static final int MINOR = 1;
+    public static final int MINOR = 2;
 
     private record Read(String file, String kind, Reading r, Object value) {}
+
+    /** Whether CommandDeck answers a condition of this type (one of its shared types, or a namespaced one), not QuestGenerator. */
+    public static boolean sharedCondition(String type) {
+        return type != null && (Parts.SHARED_CONDITIONS.contains(type) || type.indexOf('.') >= 0);
+    }
 
     /**
      * @param mod   the content mod's id

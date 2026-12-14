@@ -1,0 +1,248 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.2",
+  "kind": "quest",
+  "id": "whats-new-1-1",
+  "type": "side",
+  "title": "questgenerator.whats_new_1_1.title",
+  "summary": "questgenerator.whats_new_1_1.summary",
+  "showcase": {
+    "kind": "whats_new",
+    "version": "1.1"
+  },
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "offer",
+    "repeat": "once"
+  },
+  "engines": [
+    "rewards"
+  ],
+  "things": {
+    "scroll": {
+      "kind": "item"
+    },
+    "kweebec": {
+      "kind": "npc"
+    },
+    "boar": {
+      "kind": "npc"
+    }
+  },
+  "items": {
+    "letter": {
+      "kit": "sample-letter",
+      "thing": "scroll",
+      "reobtain": "reissue"
+    }
+  },
+  "aliases": {
+    "post": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        10,
+        0,
+        0
+      ]
+    },
+    "pen": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        7,
+        0,
+        5
+      ]
+    },
+    "courier": {
+      "kind": "npc",
+      "thing": "kweebec",
+      "fill": "spawn",
+      "at": "post",
+      "within": 2,
+      "unharmable": true,
+      "refill": "respawn-home"
+    },
+    "other": {
+      "kind": "npc",
+      "thing": "boar",
+      "fill": "spawn",
+      "at": "pen",
+      "within": 1,
+      "unharmable": true,
+      "refill": "respawn-home"
+    }
+  },
+  "steps": [
+    {
+      "id": "take",
+      "journal": "questgenerator.whats_new_1_1.take",
+      "on_start": [
+        {
+          "do": "give",
+          "item": "letter"
+        }
+      ],
+      "objectives": [
+        {
+          "type": "collect",
+          "thing": "scroll",
+          "count": 1,
+          "show": "questgenerator.whats_new_1_1.take.show",
+          "hint": "questgenerator.whats_new_1_1.take.hint"
+        }
+      ]
+    },
+    {
+      "id": "lose",
+      "journal": "questgenerator.whats_new_1_1.lose",
+      "requires": {
+        "type": "step",
+        "step": "take",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "wait",
+          "until": {
+            "type": "item_count",
+            "item": "hytale:Deco_Scroll",
+            "op": "eq",
+            "value": 0
+          },
+          "show": "questgenerator.whats_new_1_1.lose.show",
+          "hint": "questgenerator.whats_new_1_1.lose.hint"
+        }
+      ]
+    },
+    {
+      "id": "find",
+      "journal": "questgenerator.whats_new_1_1.find",
+      "requires": {
+        "type": "step",
+        "step": "lose",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "collect",
+          "thing": "scroll",
+          "count": 1,
+          "show": "questgenerator.whats_new_1_1.find.show",
+          "hint": "questgenerator.whats_new_1_1.find.hint"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.whats_new_1_1.reward"
+        }
+      ]
+    },
+    {
+      "id": "word",
+      "journal": "questgenerator.whats_new_1_1.word",
+      "requires": {
+        "type": "step",
+        "step": "find",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "speak",
+          "phrase": "questgenerator.whats_new_1_1.phrase",
+          "show": "questgenerator.whats_new_1_1.word.show",
+          "hint": "questgenerator.whats_new_1_1.word.hint"
+        }
+      ]
+    },
+    {
+      "id": "wrong",
+      "requires": {
+        "type": "step",
+        "step": "word",
+        "is": "complete"
+      },
+      "objectives": [
+        {
+          "type": "use",
+          "target": "other",
+          "count": 1,
+          "show": "questgenerator.whats_new_1_1.wrong.show",
+          "hint": "questgenerator.whats_new_1_1.wrong.hint"
+        }
+      ]
+    },
+    {
+      "id": "deliver",
+      "journal": "questgenerator.whats_new_1_1.deliver",
+      "requires": {
+        "type": "step",
+        "step": "word",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "highlight",
+          "alias": "post"
+        }
+      ],
+      "objectives": [
+        {
+          "type": "turn_in",
+          "thing": "scroll",
+          "to": "courier",
+          "keep": false,
+          "show": "questgenerator.whats_new_1_1.deliver.show",
+          "hint": "questgenerator.whats_new_1_1.deliver.hint"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "all",
+        "of": [
+          {
+            "type": "step",
+            "step": "wrong",
+            "is": "complete"
+          },
+          {
+            "type": "step",
+            "step": "deliver",
+            "is": "complete"
+          }
+        ]
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.whats_new_1_1.done"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "scroll": {
+          "item": "Deco_Scroll"
+        },
+        "kweebec": {
+          "npc": "QuestGenerator_Kweebec"
+        },
+        "boar": {
+          "npc": "QuestGenerator_Friendly_Boar"
+        }
+      }
+    }
+  }
+}

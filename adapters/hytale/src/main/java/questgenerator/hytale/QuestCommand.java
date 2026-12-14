@@ -142,23 +142,21 @@ final class QuestCommand extends AbstractAsyncCommand {
                 out.add(plugin.reload());
             }
             case "track" -> track(engine, args, operator, me, out);
+            case "step" -> {
+                if (args.size() != 4) { out.add("Usage: /quest step <player> <quest> <step>"); return; }
+                step(engine, args.get(1), args.get(2), args.get(3), me, out);
+            }
+            case "reissue" -> {
+                if (args.size() < 3 || args.size() > 4) { out.add("Usage: /quest reissue <player> <quest> [item]"); return; }
+                reissue(engine, args.get(1), args.get(2), args.size() > 3 ? args.get(3) : null, me, out);
+            }
             default -> usage(out);
         }
     }
 
+    /** {@code /quest help}: every form, from the one list the command list for other tools is written from too. */
     private static void usage(List<String> out) {
-        out.add("/quest or /quest log: open your Quest Log");
-        out.add("/quest status [player]: running quests and their steps");
-        out.add("/quest list [mod]: loaded quests");
-        out.add("/quest start <quest> [player] [mode]: start a quest (for you, if you don't name a player; shared quests start for the server)");
-        out.add("/quest stop <quest> [player]: end a running quest, as failed, and clean up");
-        out.add("/quest reset <quest> [player]: forget a player's run of a quest (finished, failed or running), so it can be taken again");
-        out.add("/quest save: save running quests now");
-        out.add("/quest giver place <giver> [here] | remove <giver>: place a quest giver's NPC (near spawn, or where you stand), or take it away");
-
-        out.add("/quest reload: read the quest files again (running quests carry on)");
-        out.add("/quest track [quest] | track off <quest> | track count <1-3> | track most <1-3>: which quests show on screen, how many you track, and (operators) the most anyone can");
-        out.add("/quest construct [quest]: the quest constructor: build a quest from a template, try it, and save it to this server");
+        out.addAll(CommandList.help());
     }
 
     /** {@code /quest track ...}: anyone, for themselves; {@code most} for operators. */
@@ -218,7 +216,8 @@ final class QuestCommand extends AbstractAsyncCommand {
             if (id.endsWith("/" + given)) found.add(id);
         }
         if (found.size() == 1) return found.get(0);
-        out.add(found.isEmpty() ? "No quest " + given + ". /quest list shows them." : given + " is in several mods: " + String.join(", ", found));
+        List<String> near = found.isEmpty() ? questgenerator.load.Names.nearest(given, plugin.questIds(), 3) : List.of();
+        out.add(found.isEmpty() ? "No quest " + given + ". " + (near.isEmpty() ? "" : "Did you mean " + String.join(", ", near) + "? ") + "/quest list shows them." : given + " is in several mods: " + String.join(", ", found));
         return null;
     }
 
@@ -239,6 +238,19 @@ final class QuestCommand extends AbstractAsyncCommand {
         } else if (who != null && mode == null && q.modes() != null && q.modes().has(who)) {
             mode = who; // "/quest start <shared quest> <mode>"
         }
+        if (player != null) {
+            for (Instance live : engine.running()) {
+                if (!live.quest.fullId().equals(id) || !player.equals(live.starter)) continue;
+                if (!q.availability().entries().isEmpty()) break; // another way in is recorded, not a second run
+                out.add(HytaleHost.nameOf(player) + " is already on " + id + (live.run() > 0 ? ", run " + live.run() : "") + ". /quest stop it first.");
+                return;
+            }
+            String blocker = engine.chainBlocker(id, player);
+            if (blocker != null) {
+                out.add(id + " leads to " + blocker + ", which " + HytaleHost.nameOf(player) + " is on now. Finish it or /quest stop it first.");
+                return;
+            }
+        }
         try {
             Instance in = engine.start(id, player, false, mode, null);
             plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " started " + id + (player == null ? "" : " for " + HytaleHost.nameOf(player)));
@@ -248,7 +260,26 @@ final class QuestCommand extends AbstractAsyncCommand {
         }
     }
 
+    /** Every quest a player has a run of, or every finished one: {@code /quest stop all}, {@code /quest reset all}. */
+    private void all(Engine engine, boolean stop, String who, String me, List<String> out) {
+        String player = who == null ? null : playerId(who);
+        if (player == null) {
+            out.add(who == null ? "Usage: /quest " + (stop ? "stop" : "reset") + " all <player>" : "No player " + who + " online.");
+            return;
+        }
+        List<String> done = stop ? engine.stopAll(player) : engine.resetAll(player);
+        plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + (stop ? " stopped" : " reset") + " all for " + who + ": " + (done.isEmpty() ? "none" : String.join(", ", done)));
+        if (!done.isEmpty()) plugin.save();
+        String whose = HytaleHost.nameOf(player);
+        if (done.isEmpty()) out.add(whose + (stop ? " has no quest of their own running." : " has no finished quests to forget."));
+        else out.add((stop ? "Stopped for " : "Forgotten for ") + whose + ": " + String.join(", ", done) + ".");
+    }
+
     private void stop(Engine engine, String given, String who, String me, List<String> out) {
+        if (given.equalsIgnoreCase("all")) {
+            all(engine, true, who, me, out);
+            return;
+        }
         String id = questId(engine, given, out);
         if (id == null) return;
         String player = who == null ? null : playerId(who);
@@ -265,6 +296,10 @@ final class QuestCommand extends AbstractAsyncCommand {
 
     /** operators.md, "Fixes": forgets a run, so the quest can be taken again (from a playtest). */
     private void reset(Engine engine, String given, String who, String me, List<String> out) {
+        if (given.equalsIgnoreCase("all")) {
+            all(engine, false, who, me, out);
+            return;
+        }
         String id = questId(engine, given, out);
         if (id == null) return;
         Quest q = engine.quest(id);
@@ -280,6 +315,49 @@ final class QuestCommand extends AbstractAsyncCommand {
         plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " reset " + id + (player == null ? "" : " for " + HytaleHost.nameOf(player)) + (any ? "" : ": nothing to forget"));
         if (any) plugin.save();
         out.add(any ? "Forgot " + whose + " run of " + id + ": it can be taken again." : "Nothing to forget: " + id + " was never taken" + (player == null ? "" : " by " + HytaleHost.nameOf(player)) + ".");
+    }
+
+    /** A player's running instance of a quest, as an operator names them (online, or by UUID); null, with why in {@code out}. */
+    private Instance runOf(Engine engine, String who, String given, List<String> out) {
+        String id = questId(engine, given, out);
+        if (id == null) return null;
+        String player = playerId(who);
+        if (player == null && who.length() == 36 && who.chars().filter(c -> c == '-').count() == 4) player = who;
+        if (player == null) { out.add("No player " + who + " online (or give their UUID)."); return null; }
+        for (Instance in : engine.running()) {
+            if (!in.test && in.quest.fullId().equals(id) && (in.participants().contains(player) || player.equals(in.starter))) return in;
+        }
+        out.add(id + " isn't running for " + who + ".");
+        return null;
+    }
+
+    /** operators.md: carries a run on, for one whose block was lost ({@code if_lost: complete}) or any other stuck step. */
+    private void step(Engine engine, String who, String given, String stepId, String me, List<String> out) {
+        Instance in = runOf(engine, who, given, out);
+        if (in == null) return;
+        String why = in.operatorStep(stepId);
+        if (why != null) {
+            out.add("Can't carry on " + in.quest.fullId() + " for " + who + ": " + why + ".");
+            return;
+        }
+        plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " completed step " + stepId + " of " + in.quest.fullId() + " #" + in.id + " for " + who);
+        plugin.save();
+        out.add("Completed step " + stepId + " of " + in.quest.fullId() + " for " + who + ".");
+    }
+
+    /** operators.md: a lost quest item again, through Generous Operator, as the player's "I lost my ..." does but without looking first. */
+    private void reissue(Engine engine, String who, String given, String item, String me, List<String> out) {
+        Instance in = runOf(engine, who, given, out);
+        if (in == null) return;
+        String player = in.participants().stream().filter(p -> p.equals(playerId(who)) || p.equals(who)).findFirst().orElse(in.starter);
+        List<String> items = engine.lostItems(in, player);
+        if (item == null || !items.contains(item)) {
+            out.add(items.isEmpty() ? who + " has no lost item of " + in.quest.fullId() + " to have again (one they still hold, or no longer need, isn't)."
+                    : (item == null ? "" : "No lost item \"" + item + "\". ") + who + " can have again: " + String.join(", ", items) + ".");
+            return;
+        }
+        plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " reissues " + item + " of " + in.quest.fullId() + " #" + in.id + " to " + who);
+        out.add(engine.reissue(in, player, item));
     }
 
     private static void status(Engine engine, String player, List<String> out) {
@@ -304,7 +382,8 @@ final class QuestCommand extends AbstractAsyncCommand {
                 }
             }
             b.append(active.isEmpty() ? "no active step" : "active " + String.join("; ", active));
-            if (!in.ledger().isEmpty()) b.append("; ").append(in.ledger().size()).append(" spawns");
+            long spawns = in.ledger().values().stream().filter(g -> !g.startsWith("~")).count(); // "~" groups are our own notes
+            if (spawns > 0) b.append("; ").append(spawns).append(" spawns");
             out.add(b.toString());
         }
         if (n == 0) out.add(player == null ? "No quests running." : "No quests running for " + HytaleHost.nameOf(player) + ".");

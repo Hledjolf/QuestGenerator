@@ -79,6 +79,7 @@ final class HalsMapperPlaces implements Mapper {
             case "markers" -> c.markers();
             case "describe" -> c.describeSite() != null && !c.describeSite().isEmpty();
             case "trail" -> listsTrail(c);
+            case "spawners" -> "live".equals(named(c, "spawners"));
             default -> false;
         };
     }
@@ -105,6 +106,15 @@ final class HalsMapperPlaces implements Mapper {
             }
         }
         return false;
+    }
+
+    /** A record component that newer APIs have, read by name; null when it isn't there. */
+    static Object named(Object c, String name) {
+        try {
+            return c == null ? null : c.getClass().getMethod(name).invoke(c);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** A route result's {@code trail}, read by name (contract 1.1): each point a {@code Pos}, an {x, y, z} record or a map. */
@@ -236,7 +246,7 @@ final class HalsMapperPlaces implements Mapper {
                 for (Object o : l) {
                     if (o instanceof SiteResult x) found.add(found(x.pos(), x.kind(), x.site()));
                     else if (o instanceof PrefabResult x) found.add(found(x.pos(), x.family(), null));
-                    else if (o instanceof NearestResult x) found.add(found(x.standAt() != null ? x.standAt() : x.pos(), x.ref(), x.site()));
+                    else if (o instanceof NearestResult x) found.add(found(place(x), x.ref(), x.site()));
                 }
             } else if (r.result() instanceof RouteResult route) {
                 for (RouteNode n : route.nodes()) found.add(found(n.pos(), n.kind(), n.site()));
@@ -260,6 +270,14 @@ final class HalsMapperPlaces implements Mapper {
     @Override
     public void cancel(Object handle) {
         places.cancel((Handle) handle);
+    }
+
+    /**
+     * Where a nearest thing's alias is: a block itself, since a quest acts on it (a verb, a condition, another mod's
+     * command); for anything else, the open floor beside it, where a player can stand.
+     */
+    static Pos place(NearestResult x) {
+        return "block".equals(x.kind()) || x.standAt() == null ? x.pos() : x.standAt();
     }
 
     private static Found found(Pos p, String kind, SiteRef site) {

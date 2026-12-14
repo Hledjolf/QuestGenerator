@@ -30,6 +30,11 @@ public record Pos(String world, double x, double y, double z) {
         }
     }
 
+    /** The corner of the block it's in. */
+    public Pos block() {
+        return new Pos(world, Math.floor(x), Math.floor(y), Math.floor(z));
+    }
+
     /** {x, y, z}. */
     public double[] xyz() {
         return new double[] {x, y, z};

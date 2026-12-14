@@ -30,7 +30,7 @@ public final class QuestLogWindow {
     /** Every document the window uses (the plugin checks they're in the jar). */
     public static final List<String> DOCUMENTS = List.of(DOC, LIST_ROW, LIST_HEADING, NOTE_ROW, STEP_HEAD, LINE_ROW, DONE_ROW, DIM_ROW, START_ROW);
 
-    public enum Tab { ACTIVE, OFFERED, COMPLETED, NOTICED, QUESTS, SHOWCASE }
+    public enum Tab { ACTIVE, OFFERED, COMPLETED, NOTICED, QUESTS, SHOWCASE, PLAYTESTS }
 
     /**
      * A quest the player can start or accept from the log.
@@ -40,8 +40,15 @@ public final class QuestLogWindow {
      * @param greyed modes shown but not startable, with their note key (3.7, "For future release")
      * @param group  the heading it's listed under (the Showcase tab: its mod's name), or null for none
      * @param with   the other mods it's about ({@code with KnowItAll}), shown after its title; or null
+     * @param running the player is on it: Continue, not Start
+     * @param played  in the playtests tab: its plan, and how the player's last run went; else null
      */
-    public record Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group, String with) {
+    public record Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group, String with,
+            boolean running, questgenerator.run.Starts.Played played) {
+        public Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group, String with) {
+            this(quest, title, summary, why, modes, greyed, group, with, false, null);
+        }
+
         public Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group) {
             this(quest, title, summary, why, modes, greyed, group, null);
         }
@@ -66,6 +73,21 @@ public final class QuestLogWindow {
         /** Accepts an offered quest (the Offered tab); returns words for the log, or null when it was accepted. */
         default String accept(String quest, String mode) {
             return "Quests can't be accepted from here.";
+        }
+
+        /** Starts a showcase quest from the playtests tab, again if need be; returns words for the log, or null when it did. */
+        default String again(String quest, String mode) {
+            return start(quest, mode);
+        }
+
+        /** Starts a running quest over; returns words for the log, or null when it did. */
+        default String startOver(String quest) {
+            return "Quests can't be started over from here.";
+        }
+
+        /** Asks for a lost quest item again; returns words for the log. */
+        default String lost(String quest, String item) {
+            return "Lost items can't be asked for from here.";
         }
 
         /** Tracks a running quest on screen, or stops; returns words for the log. */
@@ -99,7 +121,12 @@ public final class QuestLogWindow {
      * @param hints whether hints are shown (QuestHints)
      */
     public record Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
-            List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase) {
+            List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase, List<Offer> playtests) {
+        public Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
+                List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase) {
+            this(active, completed, noticed, words, hints, offers, offered, tracking, showcase, List.of());
+        }
+
         public Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
                 List<Offer> offers, List<Offer> offered, Tracking tracking) {
             this(active, completed, noticed, words, hints, offers, offered, tracking, List.of());
@@ -125,6 +152,8 @@ public final class QuestLogWindow {
     private String notice;
     private Tab tab = Tab.ACTIVE;
     private String chosen;
+    /** The running quest the player is being asked about: start it over? */
+    private String sure;
     private final java.util.EnumSet<Tab> hidden = java.util.EnumSet.noneOf(Tab.class);
     private boolean hideEmpty;
 
@@ -142,6 +171,7 @@ public final class QuestLogWindow {
     private void hideEmpty(Data d) {
         hidden.clear();
         if (d.showcase().isEmpty()) hidden.add(Tab.SHOWCASE);
+        if (d.playtests().isEmpty()) hidden.add(Tab.PLAYTESTS);
         if (hideEmpty) {
             if (d.offers().isEmpty()) hidden.add(Tab.QUESTS);
             if (d.offered().isEmpty()) hidden.add(Tab.OFFERED);
@@ -184,6 +214,8 @@ public final class QuestLogWindow {
     public synchronized UiOps onEvent(String action, Map<String, Object> data) {
         UiOps ops = new UiOps();
         if (action == null) return ops;
+        String asked = sure;
+        sure = null;
         switch (action) {
             case "tab" -> {
                 try {
@@ -194,6 +226,22 @@ public final class QuestLogWindow {
                     return ops;
                 }
                 chosen = null;
+            }
+            case "continue" -> {
+                tab = Tab.ACTIVE;
+                chosen = String.valueOf(data.get("Quest"));
+            }
+            case "over" -> {
+                chosen = String.valueOf(data.get("Quest"));
+                sure = chosen;
+            }
+            case "oversure" -> {
+                chosen = String.valueOf(data.get("Quest"));
+                if (chosen.equals(asked)) notice = starter.startOver(chosen);
+            }
+            case "lost" -> {
+                chosen = String.valueOf(data.get("Quest"));
+                notice = starter.lost(chosen, String.valueOf(data.get("Item")));
             }
             case "pick" -> chosen = String.valueOf(data.get("Quest"));
             case "track" -> {
@@ -210,11 +258,11 @@ public final class QuestLogWindow {
                 chosen = data.get("Quest") == null ? chosen : String.valueOf(data.get("Quest"));
                 notice = starter.count(n);
             }
-            case "start", "accept" -> {
+            case "start", "accept", "again" -> {
                 Object m = data.get("Mode");
                 String mode = m == null || "".equals(m) ? null : String.valueOf(m);
                 String quest = String.valueOf(data.get("Quest"));
-                notice = "accept".equals(action) ? starter.accept(quest, mode) : starter.start(quest, mode);
+                notice = "accept".equals(action) ? starter.accept(quest, mode) : "again".equals(action) ? starter.again(quest, mode) : starter.start(quest, mode);
                 if (notice == null) {
                     tab = Tab.ACTIVE;
                     chosen = String.valueOf(data.get("Quest"));
@@ -237,9 +285,9 @@ public final class QuestLogWindow {
         for (QuestLog.Entry e : d.active()) {
             b.append(e.quest()).append('[');
             for (QuestLog.StepView s : e.steps()) b.append(s.id()).append(s.journal() == null ? "~" : "").append(',');
-            b.append(']');
+            b.append(']').append(e.run()).append(e.lost());
         }
-        return b.append('|').append(d.completed().size()).append('|').append(d.showcase().size()).toString();
+        return b.append('|').append(d.completed().size()).append('|').append(d.showcase().size()).append('|').append(d.playtests().size()).toString();
     }
 
     /**
@@ -259,7 +307,7 @@ public final class QuestLogWindow {
         hideEmpty(d);
         for (Tab t : Tab.values()) {
             ops.set("#Tab" + cap(t) + ".Disabled", t == tab);
-            if (hideEmpty || t == Tab.SHOWCASE) ops.visible("#Tab" + cap(t), !hidden.contains(t));
+            if (hideEmpty || t == Tab.SHOWCASE || t == Tab.PLAYTESTS) ops.visible("#Tab" + cap(t), !hidden.contains(t));
         }
         ops.clear("#List");
         ops.clear("#Rows");
@@ -267,7 +315,7 @@ public final class QuestLogWindow {
             drawNoticed(ops, d);
             return;
         }
-        if (tab == Tab.QUESTS || tab == Tab.OFFERED || tab == Tab.SHOWCASE) {
+        if (tab == Tab.QUESTS || tab == Tab.OFFERED || tab == Tab.SHOWCASE || tab == Tab.PLAYTESTS) {
             drawOffers(ops, d, tab);
             return;
         }
@@ -299,7 +347,7 @@ public final class QuestLogWindow {
     }
 
     private void drawQuest(UiOps ops, Data d, QuestLog.Entry e) {
-        ops.text("#Heading", d.words().apply(e.title()));
+        ops.text("#Heading", d.words().apply(e.title()) + (e.run() > 1 ? ", run " + e.run() : ""));
         String meta = e.summary() == null ? "" : d.words().apply(e.summary());
         if (e.participants() > 1) meta += (meta.isEmpty() ? "" : "  ·  ") + "Shared with " + (e.participants() - 1) + (e.participants() == 2 ? " other" : " others");
         if ("complete".equals(e.state())) meta += (meta.isEmpty() ? "" : "  ·  ") + "Complete";
@@ -336,25 +384,54 @@ public final class QuestLogWindow {
             for (String h : history) rows.add(new Row(DIM_ROW, d.words().apply(h)));
         }
         if (rows.isEmpty()) rows.add(new Row(DIM_ROW, "Nothing to do here right now."));
+        boolean running = "running".equals(e.state());
+        boolean asking = running && e.over() && e.quest().equals(sure);
+        if (asking) rows.add(new Row(NOTE_ROW, d.words().apply("questgenerator.log.over_sure").replace("{quest}", d.words().apply(e.title()))));
         draw(ops, rows);
-        if ("running".equals(e.state()) && d.tracking().most() > 0) drawTracking(ops, d.tracking(), e.quest(), rows.size());
+        if (running) drawButtons(ops, asking ? sureButtons(d, e) : buttons(d, e), rows.size());
     }
 
-    /** The Track button and the count, under a running quest. */
-    private static void drawTracking(UiOps ops, Tracking t, String quest, int at) {
-        ops.append("#Rows", START_ROW);
-        String row = "#Rows[" + at + "]";
-        boolean on = t.tracked().contains(quest);
-        ops.text(row + " #B1 #Label", on ? "Stop tracking" : "Track on screen");
-        ops.bind(row + " #B1", "Activating", Map.of("Action", "track", "Quest", quest, "On", on ? "off" : "on"));
-        int next = t.count() >= t.most() ? 1 : t.count() + 1;
-        if (t.most() > 1) {
-            ops.text(row + " #B2 #Label", "On screen: " + t.count() + " (make it " + next + ")");
-            ops.bind(row + " #B2", "Activating", Map.of("Action", "count", "Count", String.valueOf(next), "Quest", quest));
-        } else {
-            ops.visible(row + " #B2", false);
+    private record Button(String label, Map<String, String> event) {}
+
+    private static List<Button> sureButtons(Data d, QuestLog.Entry e) {
+        return List.of(new Button(d.words().apply("questgenerator.talk.over_yes"), Map.of("Action", "oversure", "Quest", e.quest())),
+                new Button(d.words().apply("questgenerator.talk.over_no"), Map.of("Action", "pick", "Quest", e.quest())));
+    }
+
+    /** A running quest's buttons: tracking, starting it over, and each quest item that's been lost. */
+    private static List<Button> buttons(Data d, QuestLog.Entry e) {
+        List<Button> out = new ArrayList<>();
+        Tracking t = d.tracking();
+        if (t.most() > 0) {
+            boolean on = t.tracked().contains(e.quest());
+            out.add(new Button(on ? "Stop tracking" : "Track on screen", Map.of("Action", "track", "Quest", e.quest(), "On", on ? "off" : "on")));
         }
-        for (int b = 3; b <= START_BUTTONS; b++) ops.visible(row + " #B" + b, false);
+        if (t.most() > 1) {
+            int next = t.count() >= t.most() ? 1 : t.count() + 1;
+            out.add(new Button("On screen: " + t.count() + " (make it " + next + ")", Map.of("Action", "count", "Count", String.valueOf(next), "Quest", e.quest())));
+        }
+        if (e.over()) out.add(new Button(d.words().apply("questgenerator.log.start_over"), Map.of("Action", "over", "Quest", e.quest())));
+        for (questgenerator.run.Director.Lost l : e.lost()) {
+            out.add(new Button(d.words().apply("questgenerator.log.lost").replace("{item}", l.name()), Map.of("Action", "lost", "Quest", e.quest(), "Item", l.item())));
+        }
+        return out;
+    }
+
+    /** Buttons in rows of {@link #START_BUTTONS}, from row {@code at}. */
+    private static void drawButtons(UiOps ops, List<Button> buttons, int at) {
+        for (int k = 0; k < buttons.size(); k += START_BUTTONS) {
+            String row = "#Rows[" + (at + k / START_BUTTONS) + "]";
+            ops.append("#Rows", START_ROW);
+            for (int b = 0; b < START_BUTTONS; b++) {
+                String sel = row + " #B" + (b + 1);
+                if (k + b >= buttons.size()) {
+                    ops.visible(sel, false);
+                    continue;
+                }
+                ops.text(sel + " #Label", buttons.get(k + b).label());
+                ops.bind(sel, "Activating", buttons.get(k + b).event());
+            }
+        }
     }
 
     private void drawNoticed(UiOps ops, Data d) {
@@ -369,7 +446,7 @@ public final class QuestLogWindow {
 
     private void drawOffers(UiOps ops, Data d, Tab which) {
         boolean accepting = which == Tab.OFFERED;
-        List<Offer> offers = accepting ? d.offered() : which == Tab.SHOWCASE ? d.showcase() : d.offers();
+        List<Offer> offers = accepting ? d.offered() : which == Tab.SHOWCASE ? d.showcase() : which == Tab.PLAYTESTS ? d.playtests() : d.offers();
         Offer pick = null;
         for (Offer o : offers) {
             if (o.quest().equals(chosen)) pick = o;
@@ -401,11 +478,16 @@ public final class QuestLogWindow {
             return;
         }
         ops.text("#Heading", d.words().apply(pick.title()));
-        ops.text("#Meta", (pick.summary() == null ? "" : d.words().apply(pick.summary())) + (notice == null ? "" : "\n" + notice));
+        String played = playedText(pick);
+        ops.text("#Meta", (pick.summary() == null ? "" : d.words().apply(pick.summary())) + (played == null ? "" : "\n" + played) + (notice == null ? "" : "\n" + notice));
         notice = null;
         if (pick.why() != null) {
             ops.append("#Rows", DIM_ROW);
             ops.text("#Rows[0]", pick.why());
+            return;
+        }
+        if (pick.running()) {
+            drawButtons(ops, List.of(new Button("Continue", Map.of("Action", "continue", "Quest", pick.quest()))), 0);
             return;
         }
         ops.append("#Rows", START_ROW);
@@ -413,11 +495,11 @@ public final class QuestLogWindow {
         List<String> greyed = new ArrayList<>(pick.greyed().keySet());
         for (int b = 1; b <= START_BUTTONS; b++) {
             String sel = "#Rows[0] #B" + b;
-            String verb = accepting ? "Accept" : "Start";
+            String verb = accepting ? "Accept" : pick.played() != null && pick.played().state() != null ? "Run again" : "Start";
             if (b <= modes.size()) {
                 String m = modes.get(b - 1);
                 ops.text(sel + " #Label", m == null ? verb : verb + ": " + capital(m));
-                ops.bind(sel, "Activating", Map.of("Action", accepting ? "accept" : "start", "Quest", pick.quest(), "Mode", m == null ? "" : m));
+                ops.bind(sel, "Activating", Map.of("Action", accepting ? "accept" : which == Tab.PLAYTESTS ? "again" : "start", "Quest", pick.quest(), "Mode", m == null ? "" : m));
             } else if (b <= modes.size() + greyed.size()) {
                 // A mode coming later (3.7): shown greyed with its note, never startable.
                 String m = greyed.get(b - modes.size() - 1);
@@ -427,6 +509,14 @@ public final class QuestLogWindow {
                 ops.visible(sel, false);
             }
         }
+    }
+
+    /** The playtests tab's line about a quest: its plan, and how the player's last run of it went. */
+    static String playedText(Offer o) {
+        if (o.played() == null) return null;
+        String when = o.played().endedAt() <= 0 ? "" : " " + java.time.Instant.ofEpochSecond(o.played().endedAt()).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        String state = o.running() ? "Running" : "complete".equals(o.played().state()) ? "Done" + when : "failed".equals(o.played().state()) ? "Not finished" + when : "Not started";
+        return (o.played().plan() == null ? "" : "Plan: /pt " + o.played().plan() + "  ·  ") + state;
     }
 
     private static String capital(String s) {

@@ -93,6 +93,15 @@ public final class Instance {
     private final Map<String, Set<String>> counted = new HashMap<>();
     /** Alias name to the entity filling it. */
     private final Map<String, String> aliases = new HashMap<>();
+    /** Aliases filled from their {@code otherwise}. */
+    private final Set<String> byOtherwise = new HashSet<>();
+    /** Objectives dropped from their step, by slot key: their block was lost ({@code if_lost: skip}). */
+    private final Set<String> dropped = new HashSet<>();
+    /**
+     * Objectives waiting for an operator, by slot key: their block was lost ({@code if_lost: complete}). Nothing counts
+     * for them; an operator carries the step on ({@link #operatorStep}).
+     */
+    private final Set<String> handedOff = new HashSet<>();
     /** When a {@code held} condition's run began, by condition pointer and subject. */
     private final Map<String, Long> heldSince = new HashMap<>();
     /** Steps whose requirement was true when last looked at. */
@@ -116,6 +125,102 @@ public final class Instance {
     Instance(Engine engine, Host host, long id, Quest quest, Binding binding, String starter, boolean byOccasion,
             String mode, long seed) {
         this(engine, host, id, quest, binding, starter, byOccasion, mode, seed, host.now());
+    }
+
+    /** Which of its owner's runs of this quest it is, from 1; 0 for a test. */
+    long run;
+
+    /** What this run has paid out: "pointer|player" for rewards, "fill pointer" for a chest that's been opened. */
+    final Set<String> paid = new HashSet<>();
+    /** What the runs that were started over to get here had paid out: not paid again. */
+    final Set<String> paidBefore = new HashSet<>();
+    /** The quest items each player has been seen holding: "item|player". Only those can be lost. */
+    final Set<String> hadItems = new HashSet<>();
+    /** Where each quest item was last seen leaving its player's bag: "item|player" to the player's place then. */
+    final Map<String, String> lostAt = new HashMap<>();
+    /** Where {@code perform} has put a broken block back: newer than the quest, so bound with no age limit. */
+    final Set<String> putBack = new HashSet<>();
+    /** The losses the player has been shown a place for ("Have you checked this chest?"): "item|player". Not saved. */
+    final Set<String> pointed = new HashSet<>();
+
+    /** Notes a payment; false when a run that was started over made it already, so it isn't to be made again. */
+    boolean pay(String what) {
+        paid.add(what);
+        return !paidBefore.contains(what);
+    }
+
+    /** Notes the quest items its players hold now. */
+    void noteItems() {
+        if (quest.items().isEmpty()) return;
+        for (Quest.QuestItem q : quest.items().values()) {
+            for (String p : participants) {
+                String k = q.name() + "|" + p;
+                boolean has = host.held(this, p, q.thing()) > 0;
+                if (has) {
+                    hadItems.add(k);
+                    lostAt.remove(k);
+                    pointed.remove(k);
+                } else if (hadItems.contains(k) && !lostAt.containsKey(k)) {
+                    String at = host.placeOf(p);
+                    if (at != null) lostAt.put(k, at);
+                }
+            }
+        }
+    }
+
+    /** How many of a thing an active or later step still asks a player for; 0 when none does. */
+    long stillNeeds(String thing, String player) {
+        long most = 0;
+        for (Step s : quest.steps()) {
+            StepState st = steps.get(s.id());
+            if (st != StepState.ACTIVE && st != StepState.INACTIVE) continue;
+            for (Slot slot : slots(s)) {
+                Node o = slot.objective;
+                if ("craft".equals(o.type()) || !thing.equals(o.text("thing")) && !thing.equals(o.text("holding"))) continue;
+                boolean counts = "collect".equals(o.type()) || "turn_in".equals(o.type());
+                if (st == StepState.ACTIVE && !"collect".equals(o.type()) && slotMet(slot, player)) continue;
+                most = Math.max(most, counts && st == StepState.ACTIVE ? Math.max(1, target(slot.key, o, player)) : 1);
+            }
+        }
+        return most;
+    }
+
+    /** Whether a chat line is an answer this run is waiting for from the player ({@code speak}, as an objective or an option). */
+    boolean awaits(Event said) {
+        if (!running() || !participants.contains(said.player())) return false;
+        for (Step s : quest.steps()) {
+            if (steps.get(s.id()) != StepState.ACTIVE) continue;
+            for (Slot slot : slots(s)) {
+                if (!"speak".equals(slot.objective.type()) || slotMet(slot, said.player())) continue;
+                if (slot.option != null && !optionOpen(s, slot.option, said.player())) continue;
+                if (units(slot, said, said.player()) > 0) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The NPC alias a player meant, when they used {@code ref} with {@code inHand} in their hand: one an active step wants
+     * that handed to, and which isn't {@code ref}. Null when there's none.
+     */
+    String meantFor(String player, String ref, String inHand) {
+        if (!running() || !participants.contains(player)) return null;
+        for (Step s : quest.steps()) {
+            if (steps.get(s.id()) != StepState.ACTIVE) continue;
+            for (Slot slot : slots(s)) {
+                Node o = slot.objective;
+                if (!"turn_in".equals(o.type()) && !"contribute".equals(o.type())) continue;
+                if (slot.option != null && !optionOpen(s, slot.option, player)) continue;
+                if (!thing(o.text("thing"), inHand) || "turn_in".equals(o.type()) && slotMet(slot, player)) continue;
+                if (!ref.equals(aliases.get(o.text("to")))) return o.text("to");
+            }
+        }
+        return null;
+    }
+
+    /** Which of its owner's runs of this quest this is, from 1; 0 for a test. */
+    public long run() {
+        return run;
     }
 
     private Instance(Engine engine, Host host, long id, Quest quest, Binding binding, String starter, boolean byOccasion,
@@ -253,6 +358,25 @@ public final class Instance {
         return aliases.get(alias);
     }
 
+    /** The definition an alias is filled from: its own, or its {@code otherwise}. */
+    Node aliasNode(String alias) {
+        Node a = quest.aliases().get(alias);
+        return a != null && byOtherwise.contains(alias) && a.fields().get("otherwise") instanceof Node o ? o : a;
+    }
+
+    void useOtherwise(String alias, boolean on) {
+        if (on) byOtherwise.add(alias);
+        else byOtherwise.remove(alias);
+    }
+
+    /** Forgets what fills an alias, so it's filled again. */
+    void emptyAlias(String alias) {
+        aliases.remove(alias);
+        byOtherwise.remove(alias);
+        fillingSince.remove(alias);
+        gaveUp.remove(alias);
+    }
+
     /**
      * The player went to an NPC of this role: an unfilled {@code fill: giver} alias whose thing matches it is
      * filled by that NPC. Returns the alias, or null.
@@ -299,6 +423,7 @@ public final class Instance {
         m.put("byOccasion", byOccasion);
         m.put("mode", mode);
         m.put("startedAt", startedAt);
+        if (run > 0) m.put("run", run);
         m.put("rng", rng.state());
         m.put("state", state.name());
         m.put("occasionEnded", occasionEnded);
@@ -328,6 +453,14 @@ public final class Instance {
         m.put("spawnedGroups", plain(spawnedGroups));
         m.put("counted", plain(counted));
         m.put("aliases", plain(aliases));
+        if (!byOtherwise.isEmpty()) m.put("otherwise", plain(byOtherwise));
+        if (!dropped.isEmpty()) m.put("dropped", plain(dropped));
+        if (!handedOff.isEmpty()) m.put("handedOff", plain(handedOff));
+        if (!paid.isEmpty()) m.put("paid", plain(paid));
+        if (!paidBefore.isEmpty()) m.put("paidBefore", plain(paidBefore));
+        if (!hadItems.isEmpty()) m.put("hadItems", plain(hadItems));
+        if (!lostAt.isEmpty()) m.put("lostAt", plain(lostAt));
+        if (!putBack.isEmpty()) m.put("putBack", plain(putBack));
         m.put("heldSince", plain(heldSince));
         m.put("reqWasTrue", plain(reqWasTrue));
         return m;
@@ -361,6 +494,7 @@ public final class Instance {
         Instance in = new Instance(engine, host, num(m, "id"), quest, binding, str(m, "starter"),
                 Boolean.TRUE.equals(m.get("byOccasion")), str(m, "mode"), num(m, "rng"), num(m, "startedAt"));
         in.definition = str(m, "definition");
+        in.run = m.get("run") instanceof Long n ? n : 0;
         in.state = State.valueOf(str(m, "state"));
         in.occasionEnded = Boolean.TRUE.equals(m.get("occasionEnded"));
         in.participants.addAll(texts(m.get("participants")));
@@ -401,8 +535,16 @@ public final class Instance {
         for (Map.Entry<String, Object> e : map(m, "ledger").entrySet()) in.ledger.put(e.getKey(), String.valueOf(e.getValue()));
         if (m.containsKey("spawnedGroups")) in.spawnedGroups.addAll(texts(m.get("spawnedGroups")));
         else in.spawnedGroups.addAll(in.allSpawnGroups()); // saved before spawns were recorded: as before, a missing group is none left
+        in.paid.addAll(texts(m.get("paid")));
+        in.paidBefore.addAll(texts(m.get("paidBefore")));
+        in.hadItems.addAll(texts(m.get("hadItems")));
+        for (Map.Entry<String, Object> e : map(m, "lostAt").entrySet()) in.lostAt.put(e.getKey(), String.valueOf(e.getValue()));
+        in.putBack.addAll(texts(m.get("putBack")));
         sets(map(m, "counted"), in.counted, false);
         for (Map.Entry<String, Object> e : map(m, "aliases").entrySet()) in.aliases.put(e.getKey(), String.valueOf(e.getValue()));
+        in.byOtherwise.addAll(texts(m.get("otherwise")));
+        in.dropped.addAll(texts(m.get("dropped")));
+        in.handedOff.addAll(texts(m.get("handedOff")));
         longs(map(m, "heldSince"), in.heldSince);
         in.reqWasTrue.addAll(texts(m.get("reqWasTrue")));
         // An active step with no activation time (an older save, or a step that's new): start its clock now.
@@ -627,6 +769,8 @@ public final class Instance {
         progress.keySet().removeIf(k -> k.startsWith(s.id() + "#") || k.startsWith(s.id() + "/"));
         counted.keySet().removeIf(k -> k.startsWith(s.id() + "#") || k.startsWith(s.id() + "/"));
         damage.keySet().removeIf(k -> k.startsWith(s.id() + "#") || k.startsWith(s.id() + "/"));
+        dropped.removeIf(k -> k.startsWith(s.id() + "#") || k.startsWith(s.id() + "/"));
+        handedOff.removeIf(k -> k.startsWith(s.id() + "#") || k.startsWith(s.id() + "/"));
         met.remove(s.id());
         if (s.repeatable()) {
             chosen.keySet().removeIf(k -> k.startsWith(s.id() + "/"));
@@ -683,6 +827,15 @@ public final class Instance {
                 host.act(new Host.Action(this, despawn, null, List.of(), null, 0, null));
             }
         }
+        // Spawned NPCs are removed at cleanup (spawn_npcs); spawned items stay unless the quest despawns them.
+        List<String> npcGroups = new ArrayList<>();
+        for (String g : npcSpawnGroups()) {
+            if (ledger.containsValue(g)) npcGroups.add(g);
+        }
+        if (!npcGroups.isEmpty()) {
+            Node despawn = new Node("despawn", Map.of("spawns", List.copyOf(npcGroups)), "/cleanup");
+            host.act(new Host.Action(this, despawn, null, List.of(), null, 0, null));
+        }
         engine.ended(this);
     }
 
@@ -732,13 +885,27 @@ public final class Instance {
         return out;
     }
 
+    /** How many objectives a step needs met: its {@code need}, or all; fewer when some were dropped. */
+    private int need(Step s) {
+        int left = 0;
+        for (int k = 0; k < s.objectives().size(); k++) {
+            if (!dropped.contains(s.id() + "#" + k)) left++;
+        }
+        return s.need() == 0 ? left : (int) Math.min(s.need(), left);
+    }
+
+    /** Whether an objective was dropped from its step: its block was lost, and the step goes on without it. */
+    public boolean dropped(String stepId, int objective) {
+        return dropped.contains(stepId + "#" + objective);
+    }
+
     private boolean objectivesComplete(Step s) {
         // contribute (7.2) qualifies a participant ("handed over at least min"); it never completes a step by itself:
         // a step of contributions ends by its completes_on or timer (the Turkey Chase).
         for (Node o : s.objectives()) {
             if ("contribute".equals(o.type())) return false;
         }
-        int need = s.need() == 0 ? s.objectives().size() : (int) s.need();
+        int need = need(s);
         String finish = owner.finish(quest);
         if ("first".equals(finish)) {
             for (String p : participants) {
@@ -749,6 +916,7 @@ public final class Instance {
         if ("collective".equals(finish)) {
             int n = 0;
             for (int k = 0; k < s.objectives().size(); k++) {
+                if (dropped(s.id(), k)) continue;
                 long sum = 0;
                 for (long v : progress.getOrDefault(s.id() + "#" + k, Map.of()).values()) sum += v;
                 if (sum >= target(s.id() + "#" + k, s.objectives().get(k), null)) n++;
@@ -761,7 +929,7 @@ public final class Instance {
     private int countMet(Step s, String player) {
         int n = 0;
         for (int k = 0; k < s.objectives().size(); k++) {
-            if (slotMet(new Slot(s, s.id() + "#" + k, s.objectives().get(k), null), player)) n++;
+            if (!dropped(s.id(), k) && slotMet(new Slot(s, s.id() + "#" + k, s.objectives().get(k), null), player)) n++;
         }
         return n;
     }
@@ -916,6 +1084,19 @@ public final class Instance {
         return out;
     }
 
+    /** Whether an alias is where one of the quest's {@code place} objectives says a player put a block ({@code as}). */
+    boolean placedByPlayer(String alias) {
+        for (Step s : quest.steps()) {
+            for (Slot slot : slots(s)) {
+                if ("place".equals(slot.objective.type()) && alias.equals(slot.objective.text("as"))) return true;
+            }
+        }
+        for (Quest.Entry e : quest.availability().entries()) {
+            if (e.on() != null && "place".equals(e.on().type()) && alias.equals(e.on().text("as"))) return true;
+        }
+        return false;
+    }
+
     /** {@code as} on a {@code place} objective (7.2): the alias is set to where the last one went. */
     private void recordWhere(Node o, Event e) {
         String as = o.text("as");
@@ -957,12 +1138,12 @@ public final class Instance {
         Node o = slot.objective;
         switch (o.type()) {
             case "break", "place" -> {
-                if (!thing(o.text("block"), e.id()) || !where(o, e)) return 0;
+                if (!block(o.text("block"), e) || !where(o, e)) return 0;
                 return e.count();
             }
             case "use" -> {
                 // Using an NPC or a spawn comes through used(); here, using a block.
-                if (o.text("block") == null || !thing(o.text("block"), e.id())) return 0;
+                if (!block(o.text("block"), e)) return 0;
                 if (o.text("at") != null && host.near(this, o.text("at"), e.pos(), o.whole("within")) != Tri.TRUE) return 0;
                 if (o.text("holding") != null && host.held(this, player, o.text("holding")) == 0) return 0;
                 return 1;
@@ -987,6 +1168,13 @@ public final class Instance {
             }
             case "leave" -> {
                 return e.instance() == id && o.text("area") != null && o.text("area").equals(e.text()) ? 1 : 0;
+            }
+            case "perform" -> {
+                return e.instance() == id && slot.key.equals(e.text()) ? e.count() : 0;
+            }
+            case "event" -> {
+                if (slot.step != null) return e.instance() == id && slot.key.equals(e.text()) ? 1 : 0;
+                return e.instance() == 0 && host.busEvent(o, e) ? 1 : 0;
             }
             case "clear" -> {
                 return e.instance() == id && o.text("at") != null && o.text("at").equals(e.text()) ? 1 : 0;
@@ -1022,6 +1210,15 @@ public final class Instance {
                 return 0;
             }
         }
+    }
+
+    /** Whether an event is about this block: by its id, or by the id of the state it was in ({@link Event#names}). */
+    private boolean block(String thing, Event e) {
+        if (thing(thing, e.id())) return true;
+        for (String state : e.names()) {
+            if (thing(thing, state)) return true;
+        }
+        return false;
     }
 
     private boolean thing(String thing, String gameId) {
@@ -1153,7 +1350,7 @@ public final class Instance {
     }
 
     private void recordMet(Step s, String player) {
-        if (countMet(s, player) < (s.need() == 0 ? s.objectives().size() : s.need())) return;
+        if (countMet(s, player) < need(s)) return;
         if (!met.computeIfAbsent(s.id(), x -> new LinkedHashSet<>()).add(player)) return;
         host.log(this, "met " + s.id() + ": " + player);
         if ("each".equals(quest.scope().finish())) giveRewards(s.rewards(), player);
@@ -1282,6 +1479,104 @@ public final class Instance {
         return out;
     }
 
+    /** An active objective, or an open option's {@code on}; {@code key} names it in an {@link Event#forInstance}. */
+    record Open(String step, String key, Node objective) {}
+
+    /** The active objectives and options of a type, met or not, without the dropped ones. */
+    List<Open> open(String type) {
+        List<Open> out = new ArrayList<>();
+        if (!running()) return out;
+        for (Step s : quest.steps()) {
+            if (steps.get(s.id()) != StepState.ACTIVE) continue;
+            for (Slot slot : slots(s)) {
+                if (slot.objective.type().equals(type) && !dropped.contains(slot.key) && !closed.contains(slot.key) && !handedOff.contains(slot.key)) {
+                    out.add(new Open(s.id(), slot.key, slot.objective));
+                }
+            }
+        }
+        return out;
+    }
+
+    private Slot slot(String key) {
+        for (Step s : quest.steps()) {
+            for (Slot slot : slots(s)) {
+                if (slot.key.equals(key)) return slot;
+            }
+        }
+        return null;
+    }
+
+    boolean isOpen(String key) {
+        Slot s = slot(key);
+        return running() && s != null && steps.get(s.step.id()) == StepState.ACTIVE && !dropped.contains(key) && !closed.contains(key) && !handedOff.contains(key);
+    }
+
+    /** Whether an objective waits for an operator: its block was lost ({@code if_lost: complete}). */
+    public boolean handedOff(String stepId, int objective) {
+        return handedOff.contains(stepId + "#" + objective);
+    }
+
+    /**
+     * An operator carries a run on ({@code /quest step}): an active step completes as if its objectives were met, with
+     * its own {@code on_complete} and rewards. Null when done, else why not, in words for the operator.
+     */
+    public String operatorStep(String stepId) {
+        Step s = quest.step(stepId);
+        if (!running()) return "the run has ended";
+        if (s == null) return "it has no step \"" + stepId + "\"";
+        if (steps.get(stepId) != StepState.ACTIVE) {
+            List<String> active = new ArrayList<>();
+            for (Step x : quest.steps()) {
+                if (steps.get(x.id()) == StepState.ACTIVE) active.add(x.id());
+            }
+            return "step \"" + stepId + "\" isn't active; only an active step can be carried on" + (active.isEmpty() ? "" : " (active: " + String.join(", ", active) + ")");
+        }
+        handedOff.removeIf(k -> k.startsWith(stepId + "#") || k.startsWith(stepId + "/"));
+        host.log(this, "an operator completes step " + stepId);
+        completeStep(s, starter);
+        update();
+        return null;
+    }
+
+    /** Whether some participant hasn't met this objective yet. */
+    boolean needs(String key) {
+        Slot s = slot(key);
+        return s != null && participants.stream().anyMatch(p -> !slotMet(s, p));
+    }
+
+    /**
+     * A {@code perform}'s block is gone for good ({@code if_lost}): {@code fail} fails its step, telling the participants
+     * {@code line}; {@code complete} hands it to an operator (nothing counts, the step waits, and the Quest Log says so);
+     * {@code skip} drops the objective, or closes the option.
+     */
+    void lostBlock(String key, String how, String line) {
+        Slot slot = slot(key);
+        if (slot == null || !isOpen(key)) return;
+        switch (String.valueOf(how)) {
+            case "complete" -> {
+                handedOff.add(key);
+                host.log(this, "waits for an operator: " + key + " (its block is gone)");
+                engine.changed(this);
+            }
+            case "skip" -> {
+                if (slot.option != null) {
+                    closed.add(key);
+                } else {
+                    dropped.add(key);
+                    if (!owner.single()) {
+                        for (String p : List.copyOf(participants)) recordMet(slot.step, p);
+                    }
+                }
+                engine.changed(this);
+            }
+            default -> {
+                host.act(new Host.Action(this, new Node("message", Map.of("line", line), "/if_lost"), starter, new ArrayList<>(participants), null, 1, null));
+                failStep(slot.step, starter);
+            }
+        }
+        update();
+    }
+
     /** Forgets every recorded spawn whose reference starts like this. */
     void forget(String prefix) {
         ledger.keySet().removeIf(k -> k.startsWith(prefix));
@@ -1297,6 +1592,14 @@ public final class Instance {
         Set<String> out = new HashSet<>();
         for (Node a : questgenerator.model.Walk.actions(quest)) {
             if (("spawn_items".equals(a.type()) || "spawn_npcs".equals(a.type())) && a.text("id") != null) out.add(a.text("id"));
+        }
+        return out;
+    }
+
+    private Set<String> npcSpawnGroups() {
+        Set<String> out = new java.util.TreeSet<>();
+        for (Node a : questgenerator.model.Walk.actions(quest)) {
+            if ("spawn_npcs".equals(a.type()) && a.text("id") != null) out.add(a.text("id"));
         }
         return out;
     }
@@ -1352,7 +1655,7 @@ public final class Instance {
             Node a = e.getValue();
             boolean search = "location".equals(a.type()) && List.of("site", "prefab", "nearest").contains(String.valueOf(a.text("anchor")))
                     || "route".equals(a.type()) && "halsmapper".equals(a.text("fill"));
-            if (!search || a.flag("optional") || alias(e.getKey()) != null) continue;
+            if (!search || a.flag("optional") || alias(e.getKey()) != null) continue; // one with "otherwise" falls back in filling()
             if (filling(e.getKey()) == Filling.FAILED) return true;
         }
         return false;
@@ -1385,6 +1688,10 @@ public final class Instance {
             if (since == null) return Filling.DONE; // never looked for (a giver, an NPC): the usual rules
             // Filling gave up: 60 s went by, or the host stopped looking without an answer.
             Node a = quest.aliases().get(name);
+            if (a != null && a.fields().get("otherwise") != null && !byOtherwise.contains(name) && host.otherwise(this, name)) {
+                fillingSince.remove(name);
+                return alias(name) != null ? Filling.DONE : Filling.WAITING;
+            }
             String after = late ? " after " + FILL_GIVES_UP_SECONDS + " s" : "";
             if (a != null && a.flag("optional")) {
                 gaveUp.add(name);
@@ -1436,6 +1743,10 @@ public final class Instance {
 
     private void aliasesIn(Object o, Set<String> out) {
         if (o instanceof String s) {
+            for (int k = s.indexOf("{alias:"); k >= 0; k = s.indexOf("{alias:", k + 1)) { // a command's line
+                int end = s.indexOf('}', k);
+                if (end > 0) aliasesIn(s.substring(k + 7, end), out);
+            }
             int dot = s.indexOf('.');
             String name = dot < 0 ? s : s.substring(0, dot);
             if (quest.aliases().containsKey(name)) out.add(name);
@@ -1489,11 +1800,7 @@ public final class Instance {
                 } else if (target.isShared()) {
                     engine.start(full, null, false, a.text("mode"), null);
                 } else {
-                    for (String p : to) {
-                        Instance live = engine.runningFor(target, p);
-                        if (live != null) host.log(this, "start_quest " + full + ": " + p + " is already on it (#" + live.id + "), so no second copy starts");
-                        engine.start(full, p, false, a.text("mode"), null);
-                    }
+                    for (String p : to) engine.startNext(this, target, p, a.text("mode"));
                 }
             }
             case "spawn_items", "spawn_npcs" -> {
@@ -1655,7 +1962,9 @@ public final class Instance {
                 return Tri.of(entered.contains(entry));
             }
             case "filled" -> {
-                return host.fillState(this, c.text("alias"));
+                Tri f = host.fillState(this, c.text("alias"));
+                if (f != Tri.TRUE || c.text("by") == null) return f;
+                return Tri.of(byOtherwise.contains(c.text("alias")) == "otherwise".equals(c.text("by")));
             }
             case "near" -> {
                 String who = subject;
@@ -1726,6 +2035,7 @@ public final class Instance {
             default -> {
                 // A shared or namespaced type: the host asks CommandDeck. An alias as subject names its entity.
                 String about = subject;
+                if (holdsPlace(c.fields())) return placed(c, subject);
                 // 11.1: an npc or player alias names its entity, which the host gets as the subject
                 // (the field is dropped); anything else (a placeholder, a UUID) passes through to CommandDeck.
                 Object named = c.fields().get("subject");
@@ -1743,6 +2053,67 @@ public final class Instance {
                 return host.condition(c, about);
             }
         }
+    }
+
+    private static boolean holdsPlace(Object v) {
+        if (v instanceof Map<?, ?> m) return m.size() == 1 && m.get("alias") instanceof String || m.values().stream().anyMatch(Instance::holdsPlace);
+        return v instanceof List<?> l && l.stream().anyMatch(Instance::holdsPlace);
+    }
+
+    /**
+     * Another mod's condition with an alias's position in it (1.2): {@code { "alias": name }} becomes the block's
+     * {@code [x, y, z]}; as the {@code subject}, the condition is asked about that place ({@code {here}}). UNKNOWN while the
+     * alias isn't filled. {@code world} is added for a place in another world, unless the condition says one.
+     */
+    private Tri placed(Condition c, String subject) {
+        Pos[] here = new Pos[1];
+        Map<String, Object> f = new LinkedHashMap<>(c.fields());
+        Object s = f.get("subject");
+        if (s instanceof Map<?, ?> m) {
+            here[0] = host.aliasPlace(this, String.valueOf(m.get("alias")));
+            if (here[0] == null) return Tri.UNKNOWN;
+            f.put("subject", "{here}");
+        } else if (s instanceof String name && quest.aliases().containsKey(name)) {
+            subject = aliases.get(name);
+            if (subject == null) return Tri.UNKNOWN;
+            f.remove("subject");
+        }
+        for (Map.Entry<String, Object> e : f.entrySet()) {
+            Object v = place(e.getValue(), here);
+            if (v == null) return Tri.UNKNOWN;
+            e.setValue(v);
+        }
+        if (here[0] != null && !here[0].world().equals(host.homeWorld()) && !(s instanceof Map)) f.putIfAbsent("world", here[0].world());
+        return host.condition(new Condition(c.type(), c.of(), f, c.hint(), c.pointer()), subject, here[0]);
+    }
+
+    /** A value with its aliases' positions in it, or null when one isn't filled; the first place found is {@code here}. */
+    private Object place(Object v, Pos[] here) {
+        if (v instanceof Map<?, ?> m) {
+            if (m.size() == 1 && m.get("alias") instanceof String name) {
+                Pos p = host.aliasPlace(this, name);
+                if (p == null) return null;
+                if (here[0] == null) here[0] = p;
+                return List.of((long) Math.floor(p.x()), (long) Math.floor(p.y()), (long) Math.floor(p.z()));
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                Object x = place(e.getValue(), here);
+                if (x == null) return null;
+                out.put(String.valueOf(e.getKey()), x);
+            }
+            return out;
+        }
+        if (v instanceof List<?> l) {
+            List<Object> out = new ArrayList<>();
+            for (Object o : l) {
+                Object x = place(o, here);
+                if (x == null) return null;
+                out.add(x);
+            }
+            return out;
+        }
+        return v;
     }
 
     static Tri compare(Object a, String op, Object b) {

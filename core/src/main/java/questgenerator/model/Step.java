@@ -11,11 +11,14 @@ import java.util.List;
  * @param choices    the step's options (7.4); a step has objectives or choices, not both
  * @param pick       {@code one} or {@code any}, with choices
  * @param chooseFor  {@code instance} or {@code player}, with choices on a shared quest; else null
+ * @param drops      items that drop only for players on this step, as {@link Node}s of type {@code drop}: {@code from}
+ *                   ({@code mobs}, {@code blocks} or {@code lists}), {@code thing} or {@code ids}, {@code item},
+ *                   {@code min}, {@code max} and {@code chance} (a {@link Double})
  */
 public record Step(String id, Condition requires, String terminal, List<Node> objectives, List<Option> choices,
         String pick, String chooseFor, long need, Condition completesOn, Condition failsIf, Timer timer,
         List<Node> onStart, List<Node> onComplete, List<Node> onFail, List<Reward> rewards, String journal,
-        boolean repeatable, List<String> replaces, String pointer) {
+        boolean repeatable, List<String> replaces, List<Node> drops, String pointer) {
 
     public boolean isTerminal() {
         return terminal != null;
@@ -42,9 +45,18 @@ public record Step(String id, Condition requires, String terminal, List<Node> ob
                 || (timer != null && "complete".equals(timer.onExpire()));
     }
 
-    /** Whether anything can fail it: {@code fails_if}, or a timer that fails on expiry or when the player leaves. */
+    /**
+     * Whether anything can fail it: {@code fails_if}, a {@code perform} whose block is lost, or a timer that fails on
+     * expiry or when the player leaves.
+     */
     public boolean canFail(boolean personal) {
         if (failsIf != null) return true;
+        for (Node o : objectives) {
+            if ("perform".equals(o.type()) && "fail".equals(o.text("if_lost"))) return true;
+        }
+        for (Option o : choices) {
+            if ("perform".equals(o.on().type()) && "fail".equals(o.on().text("if_lost"))) return true;
+        }
         if (timer == null) return false;
         return "fail".equals(timer.onExpire()) || (personal && "fail".equals(timer.offline()));
     }

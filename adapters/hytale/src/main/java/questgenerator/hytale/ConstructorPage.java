@@ -95,7 +95,7 @@ final class ConstructorPage extends InteractiveCustomUIPage<ConstructorPage.NoEv
             UiOps ops = owner.plugin().onWorldAndWait(() -> window.onEvent(action, data));
             if (owner.closing(player)) {
                 closed = true;
-                close();
+                Pages.close(playerRef, this);
                 return;
             }
             send(ops);
@@ -111,10 +111,6 @@ final class ConstructorPage extends InteractiveCustomUIPage<ConstructorPage.NoEv
     }
 
     private void send(UiOps ops) {
-        if (closed || ops == null || ops.isEmpty()) return;
-        UICommandBuilder cmd = new UICommandBuilder();
-        UIEventBuilder ev = new UIEventBuilder();
-        UiTranslate.into(ops, cmd, ev);
-        sendUpdate(cmd, ev, false);
+        Pages.send(playerRef, this, () -> closed, ops);
     }
 }

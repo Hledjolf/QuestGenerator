@@ -52,6 +52,7 @@ final class Conversations {
     /** On the world thread: a player used an NPC. */
     void used(Engine e, String player, String npc, String role) {
         boolean handed = e.used(player, npc, role);
+        if (!handed && role != null) plugin.director().wrongHandOver(player, npc);
         if (role == null || !e.talks().isGiver(role)) return;
         known(npc, role);
         // A use that a turn_in or contribute took is the hand-over: the dialogue doesn't open for it.

@@ -1,6 +1,7 @@
 package questgenerator.hytale;
 
 import questgenerator.run.Pos;
+import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.event.events.BootEvent;
 import com.hypixel.hytale.server.core.event.events.player.AddPlayerToWorldEvent;
 import com.hypixel.hytale.server.core.event.events.player.PlayerChatEvent;
@@ -82,6 +83,8 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
 
     /** How long after a player is ready their quests start and talk (a new world's client shows chat late). */
     static final long JOIN_DELAY_SECONDS = 5;
+    /** The longest a chat line waits to hear whether a quest is waiting for it. */
+    static final long CHAT_WAIT_MILLIS = 500;
 
     @Override
     protected void setup() {
@@ -110,7 +113,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 String id = p.getUuid().toString();
                 // A few seconds' wait: what a quest says as it starts on joining was sent before the client showed
                 // chat, and lost (playtest 2026-11-12, First Steps s1.1).
-                com.hypixel.hytale.server.core.HytaleServer.SCHEDULED_EXECUTOR.schedule(() -> onWorld(() -> {
+                com.hypixel.hytale.server.core.HytaleServer.get().getTaskScheduler().schedule(() -> onWorld(() -> {
                     mirror.forget(id);
                     if (engine != null && HytaleHost.player(id) != null) {
                         director.tellMissed(id);
@@ -138,24 +141,37 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             });
         });
         // Chat is async: read it here, count it on the world thread (hytale.md, "said").
-        getEventRegistry().<String, PlayerChatEvent>registerAsyncGlobal(PlayerChatEvent.class, f -> f.thenApply(e -> {
-            if (!e.isCancelled() && e.getSender() != null) {
-                String id = e.getSender().getUuid().toString();
-                String text = e.getContent();
-                // An answer's number goes to the conversation, not to everyone's chat.
-                boolean pick = conversations.isNumberPick(id, text);
-                if (pick) e.setCancelled(true);
-                onWorld(() -> {
-                    if (engine == null) return;
+        getEventRegistry().<String, PlayerChatEvent>registerAsyncGlobal(PlayerChatEvent.class, f -> f.thenCompose(e -> {
+            if (e.isCancelled() || e.getSender() == null || engine == null || HytaleHost.world() == null) return CompletableFuture.completedFuture(e);
+            String id = e.getSender().getUuid().toString();
+            String text = e.getContent();
+            // An answer's number goes to the conversation, not to everyone's chat.
+            boolean pick = conversations.isNumberPick(id, text);
+            if (pick) e.setCancelled(true);
+            // Nor does an answer one of their quests is waiting for; only the world's thread knows, so the line waits for it.
+            CompletableFuture<PlayerChatEvent> decided = new CompletableFuture<>();
+            onWorld(() -> {
+                Event said = null;
+                try {
                     if (!pick) {
                         Pos p = HytaleHost.posOf(id);
                         Event ev = Event.of("speak", id).saying(text);
-                        signalNow(p == null ? ev : ev.at(p.x(), p.y(), p.z()));
+                        said = p == null ? ev : ev.at(p.x(), p.y(), p.z());
+                        if (engine != null && !decided.isDone() && questgenerator.run.Recover.awaits(engine, said)) {
+                            e.setCancelled(true);
+                            PlayerRef me = HytaleHost.player(id);
+                            if (me != null) me.sendMessage(Message.raw(HytaleHost.translateFor(id, "questgenerator.log.said").replace("{text}", text)).color("#9a9a9a"));
+                        }
                     }
-                    conversations.chat(engine, id, text);
-                });
-            }
-            return e;
+                } finally {
+                    decided.completeAsync(() -> e);
+                }
+                if (engine == null) return;
+                if (said != null) signalNow(said);
+                conversations.chat(engine, id, text);
+            });
+            // A world too busy to answer doesn't hold up chat.
+            return decided.completeOnTimeout(e, CHAT_WAIT_MILLIS, TimeUnit.MILLISECONDS);
         }));
         getEventRegistry().register(BootEvent.class, e -> {
             Thread t = new Thread(this::boot, "questgenerator-boot");
@@ -169,6 +185,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         QuestGeneratorApi.withdraw();
         QuestItemSlot.unregister();
         if (ticker != null) ticker.shutdownNow();
+        if (director != null) director.stopping();
         for (String p : mirror.players()) mirror.clear(p);
         if (engine != null) getLogger().atInfo().log("[QuestGenerator] %s", save());
     }
@@ -189,7 +206,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             info(rewards == null ? "Generous Operator isn't installed (or is older than 1.1): quest rewards are skipped."
                     : "Rewards through Generous Operator (API " + rewards.version() + ").");
             // A little later (at boot Generous Operator's catalogs may not be read yet):
-            if (rewards != null) com.hypixel.hytale.server.core.HytaleServer.SCHEDULED_EXECUTOR.schedule(() -> {
+            if (rewards != null) com.hypixel.hytale.server.core.HytaleServer.get().getTaskScheduler().schedule(() -> {
                 // Every kit the constructor's Reward list can't offer, and why (Generous Operator's refusal), with
                 // each kit's zone: so a kit missing from the list can be told from the log (2026-11-18 playtest).
                 StringBuilder zones = new StringBuilder();
@@ -260,6 +277,9 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 info(hm == null ? "Hal's Mapper's places: not installed." : "Hal's Mapper's places answer: " + hm.summary() + ".");
                 SpellCrafterCasts spells = host.spellCrafter();
                 info(spells == null ? "SpellCrafter's casts: not reported (cast objectives are dormant)." : "SpellCrafter's casts: listening (API " + spells.version() + ").");
+                CustomAffordancesVerbs verbs = host.affordances();
+                info(verbs == null ? "CustomAffordances' verbs: not installed (perform objectives are dormant)." : "CustomAffordances' verbs: listening (API " + verbs.version() + ").");
+                info("CommandDeck's loot rules: " + (host.loot() == null ? "not here (they came in 1.4.1): steps' drops are dormant." : "here."));
                 // Each quest that can't run here, and why (2026-11-16 playtest, s7.2: a dormant quest showed only in the Quest Log).
                 for (String line : starts(e).dormantLines(questIds())) questLog("boot: " + line);
                 String off = starts(e).showcaseOffLine(questIds());
@@ -274,12 +294,37 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 return t;
             });
             ticker.scheduleAtFixedRate(() -> onWorld(this::tick), 1, 1, TimeUnit.SECONDS);
+            ticker.scheduleAtFixedRate(() -> onWorld(() -> {
+                HytaleHost h = host;
+                if (h != null) h.ownerPickups();
+            }), 250, 250, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
             warn("Starting failed: " + e);
             getLogger().atSevere().withCause(e).log("[QuestGenerator] boot");
         }
+    }
+
+    /**
+     * CommandDeck's check of a condition, as it runs here: only a condition that doesn't fit its type's rules counts (one
+     * whose mod registers its type later, or isn't installed, is for the dormancy check). Nothing without CommandDeck.
+     */
+    private static questgenerator.check.SharedConditions.Rules deckRules() {
+        return json -> {
+            List<questgenerator.check.SharedConditions.Fault> out = new ArrayList<>();
+            try {
+                hledjolf.conditions.api.Conditions lib = hledjolf.conditions.api.Conditions.lookup();
+                if (lib == null) return out;
+                for (hledjolf.conditions.api.Problem p : lib.validate(json)) {
+                    String code = p.code().name();
+                    if ("INVALID".equals(code) || "WRONG_GAME".equals(code)) out.add(new questgenerator.check.SharedConditions.Fault(p.pointer(), p.message()));
+                }
+            } catch (RuntimeException | LinkageError e) {
+                // An older CommandDeck, or none: nothing to say.
+            }
+            return out;
+        };
     }
 
     /** Reads and checks every mod's quest files. Not on the world thread. */
@@ -302,6 +347,11 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             }
             for (String p : c.refusalLines()) warn(f.where() + ": " + p);
             for (String p : c.checkLines()) questLog("check " + f.where() + ": " + p);
+            for (questgenerator.check.SharedConditions.Finding k : questgenerator.check.SharedConditions.check(c.quests().values(), deckRules())) {
+                String line = k.text() + ": CommandDeck can't answer it, so the condition is never true";
+                warn(f.where() + ": " + line);
+                questLog("check " + f.where() + ": " + line);
+            }
             ids.addAll(c.questIds());
             bad += c.refused().size();
             info(f.where() + ": " + c.quests().size() + " quests" + (c.refused().isEmpty() ? "" : ", refused " + c.refused()));
@@ -620,6 +670,12 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         }
     }
 
+    /** On the default world's thread, always as its next task: after what's being handled now, whoever is handling it. */
+    void afterwards(Runnable r) {
+        World w = HytaleHost.world();
+        if (w != null) w.execute(() -> onWorld(r));
+    }
+
     /** At the start of the next tick (after what's being handled now has counted). */
     void later(Runnable r) {
         later.add(r);
@@ -719,7 +775,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             return new QuestLogWindow.Data(QuestLog.active(e, player), QuestLog.completed(e, player), QuestLog.noticed(e, player),
                     key -> HytaleHost.translateFor(player, key), director.hintsOn(player), offers(st.serverQuests(questIds(), player)), offers(st.offered(player)),
                     new QuestLogWindow.Tracking(java.util.Set.copyOf(tracker.tracked(player)), tracker.count(player), mirror.broken() ? 0 : tracker.most()),
-                    offers(st.showcase(questIds(), player, null)));
+                    offers(st.showcase(questIds(), player, null)), offers(st.playtests(questIds(), player)));
         }), new QuestLogWindow.Starter() {
             @Override
             public String start(String quest, String mode) {
@@ -729,6 +785,31 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             @Override
             public String accept(String quest, String mode) {
                 return onWorldAndWait(() -> acceptFromLog(quest, mode, player));
+            }
+
+            @Override
+            public String again(String quest, String mode) {
+                return onWorldAndWait(() -> {
+                    if (engine == null) return "That quest isn't loaded any more.";
+                    Starts.Outcome o = starts(engine).again(quest, mode, player, HytaleHost.nameOf(player));
+                    if (o.log() != null) questLog(o.log());
+                    return o.why();
+                });
+            }
+
+            @Override
+            public String startOver(String quest) {
+                return onWorldAndWait(() -> {
+                    if (engine == null) return "That quest isn't loaded any more.";
+                    Starts.Outcome o = starts(engine).startOver(quest, player, HytaleHost.nameOf(player));
+                    if (o.log() != null) questLog(o.log());
+                    return o.why();
+                });
+            }
+
+            @Override
+            public String lost(String quest, String item) {
+                return onWorldAndWait(() -> engine == null ? "That quest isn't loaded any more." : starts(engine).lost(quest, item, player));
             }
 
             @Override
@@ -762,7 +843,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
     /** The core's offers, as the window draws them. */
     private static List<QuestLogWindow.Offer> offers(List<Starts.Offer> from) {
         List<QuestLogWindow.Offer> out = new ArrayList<>();
-        for (Starts.Offer o : from) out.add(new QuestLogWindow.Offer(o.quest(), o.title(), o.summary(), o.why(), o.modes(), o.greyed(), o.group(), o.with()));
+        for (Starts.Offer o : from) out.add(new QuestLogWindow.Offer(o.quest(), o.title(), o.summary(), o.why(), o.modes(), o.greyed(), o.group(), o.with(), o.running(), o.played()));
         return out;
     }
 

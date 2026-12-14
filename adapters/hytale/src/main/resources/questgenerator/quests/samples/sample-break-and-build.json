@@ -16,7 +16,7 @@
     "progress": "personal"
   },
   "availability": {
-    "start": "command",
+    "start": "offer",
     "repeat": "always"
   },
   "engines": [

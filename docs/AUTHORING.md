@@ -129,8 +129,8 @@ Operators can build quests in the game with `/quest construct`, from templates. 
 
 ## 11. Versions
 
-- **The format is `questgenerator.quests` 1.1, and it's stable.** A 1.x version only adds things. Nothing in 1.0 changes meaning or goes away before 2.0.
-- **Write `"format_version": "1.0"`,** or `"1.1"` if the quest uses something 1.1 added: the `cast` objective (SpellCrafter), the `near` condition, `showcase` or `retired`. A quest that uses something added in a later 1.x says that version, so an older QuestGenerator refuses it by name rather than half-running it.
+- **The format is `questgenerator.quests` 1.2, and it's stable.** A 1.x version only adds things. Nothing in 1.0 changes meaning or goes away before 2.0.
+- **Write `"format_version": "1.0"`,** or `"1.1"` if the quest uses something 1.1 added: the `cast` objective (SpellCrafter), the `near` condition, `showcase` or `retired`; or `"1.2"` for anything in section 13, `restart`, or a showcase's `plan`. A quest that uses something added in a later 1.x says that version, so an older QuestGenerator refuses it by name rather than half-running it.
 - **What's planned but not yet defined** is listed in `quest-format.md` section 13. Don't use those names.
 - **Ids are forever.** To stop offering a quest you've shipped, give it `"retired": true` (`quest-format.md` 3.9): players in the middle of it finish, and other quests can still ask about it. Deleting its file loses their progress.
 
@@ -158,3 +158,92 @@ Operators can build quests in the game with `/quest construct`, from templates. 
 5. Check `/quest status` while it runs.
 
 Questions and bug reports: the issues page of QuestGenerator's repository.
+
+## 13. Working with other mods (format 1.2)
+
+Each of these needs its engine in `engines`. Without that mod, the quest is dormant and the Quest Log says which mod it needs.
+
+### A verb on one block
+
+`"engines": [ "affordances" ]` (CustomAffordances). The player holds a key on one block: searching a desk, praying at a statue.
+
+```json
+{ "type": "perform", "verb": "search", "hold_seconds": 2,
+  "at": "innkeepers_desk", "block": "desk",
+  "message": "lfn.q.ledger.found",
+  "if_destroyed": "restore", "if_lost": "fail",
+  "show": "lfn.q.ledger.search", "hint": "lfn.q.ledger.search.hint",
+  "on_each": [ { "do": "give", "item": "ledger" } ] }
+```
+
+- **`verb`** is one of CustomAffordances' own, or give `rule`: a bound rule another mod ships. What happens next is your quest's, in `on_each`.
+- **Name the `block`.** If the block is broken, `restore` then knows what to put back. While the step looks after it, a block it puts back drops nothing when broken, so it can't be farmed. Between steps nothing looks after it: if a later step needs it, `place_block` it again at that step's start (a block already there is replaced, in the same cell).
+- **Always write `if_lost`:** what happens when the block is gone for good. `fail` fails the step, so give your quest a step for that; `complete` hands the step to an operator: nothing is counted or given, the player is told the block is gone and to ask an operator, the Quest Log says so, and an operator carries it on with `/quest step <player> <quest> <step>`; `skip` goes on without it.
+- **A chest or a door keeps its own key,** so the verb there is instant. Say so in the `hint`.
+
+**Any block like it in an area:** give `area`, an area alias, in place of `at`, and say which blocks count with `block`, a CustomAffordances `family`, or both (then a block must be both). "Any shelf in this library":
+
+```json
+{ "type": "perform", "verb": "search", "area": "library", "family": "bookshelf",
+  "show": "lfn.q.library.search" }
+```
+
+- **It needs CustomAffordances with `within_area`.** With an older one the quest isn't offered: "Needs a newer CustomAffordances".
+- **No block is named,** so nothing can be lost: `if_destroyed`, `if_lost` and a `highlight` on the area are refused. Light one of its blocks through a location alias instead.
+- **The area is a sphere round its centre.** A box or a cylinder is bound as the sphere that holds all of it, so a block just outside a corner may count too.
+- **Blocks a player puts in it after the quest starts don't count,** unless the quest placed a block in it itself.
+
+### Another mod's event
+
+`"engines": [ "deck_events" ]` (CommandDeck 1.4). The objective counts each event of that type whose fields match.
+
+```json
+{ "type": "event", "event": "animateddeco.reaction_started",
+  "match": { "position": { "alias": "skull" }, "reaction": "Hledjolf:AnimatedDeco/chatter" }, "within": 2,
+  "credit": "participants",
+  "show": "ad.q.skull.show" }
+```
+
+- **`credit` says who it counts for.** The default, `player`, is the event's own `player` or `actor` field. Many events name no player: use `participants`, or `nearest` (within 16 blocks).
+- **`match` takes** plain values, `"{player}"`, `"{owner}"` (anything that player staged) or an alias's position.
+
+### Asking another mod to do something
+
+```json
+{ "do": "command", "line": "/animdeco play chatter at {alias:skull} in {alias:skull.world}",
+  "undo": "/animdeco stop at {alias:skull} in {alias:skull.world}" }
+```
+
+- It runs as the console, through CommandDeck. **The console isn't in a world,** so a command that takes a place usually wants the world too. `{player}`, `{player_uuid}`, `{alias:<name>}`, `{alias:<name>.world}` and `{instance}` are filled in.
+- **Write an `undo`** for anything that lasts. It runs when the quest is over, however it ends. A showcase quest needs one.
+
+### A place in another mod's condition
+
+`{ "alias": "<name>" }` stands for that place wherever a condition takes a position: `{ "type": "block", "at": { "alias": "gate" }, "match": { "id": [ "hytale:Wood_Door" ] } }`. A condition that's asked about "here" takes it as its subject: `{ "type": "animateddeco.pose", "subject": { "alias": "spikes" }, "pose": "lowered" }`.
+
+### The nearest one, or else one of yours
+
+```json
+"skull": { "kind": "location", "anchor": "nearest",
+  "nearest": { "kind": "block", "what": [ "Deco_Bone_Skulls", "Deco_Bone_Skulls_Wall" ], "radius": 64 },
+  "otherwise": { "anchor": "player", "offset": [ 4, 0, 0 ] } }
+```
+
+The place is the block itself, so a verb, a condition or another mod's command acts on it. (For an ore, a creature or a spawner it's the open floor beside it.) **A spawner needs Hal's Mapper 1.0.2 or later:** older ones only find spawners an operator has had read in, so a quest that needs one isn't offered with them. The search is a straight line in every direction: what it finds may be in a cave under the player.
+
+`otherwise` is used when nothing is found, and the condition `{ "type": "filled", "alias": "skull", "by": "otherwise" }` tells you so: put it on the `place_block` that sets a stand-in there.
+
+### Which way a placed block faces
+
+`place_block` takes `facing`: `north`, `east`, `south`, `west`, `up` or `down` turns the block's front that way, so a standing coffin stands with `"facing": "up"`. Or give Hytale's own rotation number, 0 to 63: yaw + 4 × pitch + 16 × roll, each in quarter turns. 0 is the block as it's drawn, its front facing south (+z); 1, 2 and 3 turn it round to face east, north and west. Left out, the block is placed as it's drawn. A block that can't turn that way (most only turn round, not up or down) is placed its own way, and `quests.log` says so.
+
+### Quest drops
+
+`"engines": [ "loot" ]` (CommandDeck 1.4.1). On a step:
+
+```json
+"drops": [ { "from": { "mobs": "skeleton" }, "item": "bone_dust", "count": [ 1, 2 ], "chance": 0.5 } ]
+```
+
+- **Only a player on that step gets them.** Count them with a `collect`: the drop itself isn't progress.
+- **An item of your own mod may not drop** until the server's operator lists it in CommandDeck's `LootApprovedItems`. Tell them so on your page. `quests.log` says it too.

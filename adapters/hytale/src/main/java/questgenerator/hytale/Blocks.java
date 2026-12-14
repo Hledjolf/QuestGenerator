@@ -61,25 +61,78 @@ final class Blocks {
         }
     }
 
+    /** Which way the block faces, as the game's rotation index; 0 when its chunk isn't loaded. */
+    static int facing(World w, int x, int y, int z) {
+        try {
+            Ref<ChunkStore> sec = section(w, x, y, z);
+            BlockSection bs = sec == null ? null : w.getChunkStore().getStore().getComponent(sec, BlockSection.getComponentType());
+            return bs == null ? 0 : bs.getRotationIndex(x, y, z);
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * A facing as the game's rotation index for this block: digits as given, or the turn (yaw first, then pitch) that
+     * brings the block's front round to that face. A model's front is its +z side, so a block drawn unturned faces south. -1 when the block's rotation
+     * settings don't allow it, or the block or name is unknown.
+     */
+    static int facingOf(String id, String facing) {
+        try {
+            BlockType t = BlockType.getAssetMap().getAsset(id);
+            if (t == null || facing == null) return -1;
+            com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple want = null;
+            if (!facing.isEmpty() && Character.isDigit(facing.charAt(0))) {
+                int n = Integer.parseInt(facing);
+                if (n < 0 || n > 63) return -1;
+                want = com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple.get(n);
+            } else {
+                want = turnTo(com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockFace.valueOf(facing.toUpperCase(java.util.Locale.ROOT)), t.getVariantRotation().getRotations());
+            }
+            return want == null ? -1 : want.index();
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    /** The first turn, yaw before pitch, that brings a front facing south (unturned) round to {@code face}; null when none is allowed. */
+    static com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple turnTo(
+            com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockFace face, com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple[] rotations) {
+        // The game's list leaves out the unturned block, which every block allows.
+        var allowed = new java.util.ArrayList<>(java.util.List.of(rotations));
+        allowed.add(com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple.NONE);
+        for (var pitch : com.hypixel.hytale.server.core.asset.type.blocktype.config.Rotation.VALUES) {
+            for (var yaw : com.hypixel.hytale.server.core.asset.type.blocktype.config.Rotation.VALUES) {
+                if (com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockFace.rotate(
+                        com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockFace.SOUTH, yaw, pitch) != face) continue;
+                var r = com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple.of(yaw, pitch);
+                if (allowed.contains(r)) return r;
+            }
+        }
+        return null;
+    }
+
     /** Sets a block by id; false when the id is unknown or the chunk isn't loaded. */
     static boolean set(World w, int x, int y, int z, String id) {
+        return set(w, x, y, z, id, 0);
+    }
+
+    /** The same, facing a way ({@link #facing}). */
+    static boolean set(World w, int x, int y, int z, String id, int facing) {
         try {
             Ref<ChunkStore> sec = section(w, x, y, z);
             String key = id == null || EMPTY.equals(id) ? BlockType.EMPTY_KEY : id;
             int index = BlockType.getAssetMap().getIndex(key);
             BlockType t = BlockType.getAssetMap().getAsset(index);
             if (sec == null || index == Integer.MIN_VALUE || index < 0 || t == null) return false;
-            return BlockOperations.setBlock(w.getChunkStore(), sec, x, y, z, index, t, 0, 0, 0);
+            return BlockOperations.setBlock(w.getChunkStore(), sec, x, y, z, index, t, facing, 0, 0);
         } catch (RuntimeException e) {
             return false;
         }
     }
 
-    /**
-     * Empties the container at a block, if it is one, so taking the block away doesn't spill what's in it (2026-11-17
-     * playtest, s5.2: a stopped quest's filled chest dropped its treasure). The number of stacks taken. World thread.
-     */
-    static int emptyContainer(World w, int x, int y, int z) {
+    /** The container at a block, or null when it isn't one. World thread. */
+    static com.hypixel.hytale.server.core.inventory.container.ItemContainer container(World w, int x, int y, int z) {
         try {
             com.hypixel.hytale.server.core.modules.block.components.ItemContainerBlock box = com.hypixel.hytale.server.core.modules.block.BlockModule
                     .getComponent(com.hypixel.hytale.server.core.modules.block.components.ItemContainerBlock.getComponentType(), w, x, y, z);
@@ -91,7 +144,19 @@ final class Blocks {
                         : bcs.getBlockHolder(com.hypixel.hytale.math.util.ChunkUtil.indexBlock(x, y, z));
                 box = h == null ? null : h.getComponent(com.hypixel.hytale.server.core.modules.block.components.ItemContainerBlock.getComponentType());
             }
-            com.hypixel.hytale.server.core.inventory.container.ItemContainer c = box == null ? null : box.getItemContainer();
+            return box == null ? null : box.getItemContainer();
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    /**
+     * Empties the container at a block, if it is one, so taking the block away doesn't spill what's in it (2026-11-17
+     * playtest, s5.2: a stopped quest's filled chest dropped its treasure). The number of stacks taken. World thread.
+     */
+    static int emptyContainer(World w, int x, int y, int z) {
+        try {
+            com.hypixel.hytale.server.core.inventory.container.ItemContainer c = container(w, x, y, z);
             if (c == null) return 0;
             int n = 0;
             for (short i = 0; i < c.getCapacity(); i++) {

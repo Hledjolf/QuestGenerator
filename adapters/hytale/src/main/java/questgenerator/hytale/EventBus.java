@@ -3,7 +3,10 @@ package questgenerator.hytale;
 import hledjolf.conditions.api.Registered;
 import hledjolf.events.api.Emitted;
 import hledjolf.events.api.EventTypeRegistration;
+import hledjolf.events.api.EventView;
 import hledjolf.events.api.Events;
+import hledjolf.events.api.Subscription;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,7 +31,29 @@ final class EventBus {
         this.warn = warn;
     }
 
-    private static final String COMMON = "\"player\":{\"type\":\"string\"},\"quest\":{\"type\":\"string\"},\"instance\":{\"type\":\"integer\"},"
+    private final Map<String, Subscription> heard = new HashMap<>();
+
+    /** An event heard: its type, its world (or null) and its payload. */
+    interface Hearer {
+        void heard(String type, String world, String payloadJson);
+    }
+
+    /** Subscribes to these types, and drops the others subscribed to before. {@code to} is called on the event's world thread. */
+    void listen(Set<String> types, Hearer to) {
+        heard.entrySet().removeIf(e -> {
+            if (types.contains(e.getKey())) return false;
+            e.getValue().cancel();
+            return true;
+        });
+        for (String t : types) {
+            if (heard.containsKey(t)) continue;
+            Subscription s = events.subscribe(OWNER, t, null, (EventView v) -> to.heard(v.type(), v.world(), v.payloadJson()));
+            if (s.ok()) heard.put(t, s);
+            else warn.accept("CommandDeck refused listening to " + t + ": " + s.code() + ", " + s.message());
+        }
+    }
+
+    private static final String COMMON = "\"player\":{\"type\":\"string\"},\"quest\":{\"type\":\"string\"},\"instance\":{\"type\":\"integer\"},\"run\":{\"type\":\"integer\"},"
             + "\"mode\":{\"type\":\"string\"},\"showcase\":{\"enum\":[\"first\",\"whats_new\",\"integration\"]},\"with\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"test\":{\"type\":\"boolean\"}";
 
     /** Each type's description, and its payload's schema. */
@@ -51,7 +76,7 @@ final class EventBus {
                 return null;
             }
             for (Map.Entry<String, String[]> t : TYPES.entrySet()) {
-                Registered r = e.registerEventType(new EventTypeRegistration(t.getKey(), OWNER, t.getValue()[1], t.getValue()[0], "1.0.1"));
+                Registered r = e.registerEventType(new EventTypeRegistration(t.getKey(), OWNER, t.getValue()[1], t.getValue()[0], "1.1.0"));
                 if (!r.ok()) warn.accept("CommandDeck refused the event type " + t.getKey() + ": " + r.reason());
             }
             info.accept("quest events go on CommandDeck's event bus (events " + e.apiVersion() + ").");

@@ -37,9 +37,21 @@ public final class Starts {
 
     /**
      * A quest with Start, or why not; its modes, startable and greyed; where the list is by mod, the mod's name; and the
-     * other mods it's about ({@code with KnowItAll}), or null.
+     * other mods it's about ({@code with KnowItAll}), or null. {@code running}: the player is on it, so it's to be
+     * continued, not started.
      */
-    public record Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group, String with) {}
+    public record Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group, String with, boolean running,
+            Played played) {
+        Offer(String quest, String title, String summary, String why, List<String> modes, Map<String, String> greyed, String group, String with, boolean running) {
+            this(quest, title, summary, why, modes, greyed, group, with, running, null);
+        }
+    }
+
+    /**
+     * In the playtests tab: the plan that mirrors the quest (or null), and how the player's last run of it ended
+     * ({@code complete}, {@code failed}, or null for never), and when (host seconds).
+     */
+    public record Played(String plan, String state, long endedAt) {}
 
     /** The server's own quests made in the constructor ({@code default}), as offers. */
     public static final String SERVER_MOD = "default";
@@ -86,11 +98,33 @@ public final class Starts {
      * @param only these quests alone (a pack's own command root), or null for all
      */
     public List<Offer> showcase(Collection<String> ids, String player, Set<String> only) {
+        return showcase(ids, player, q -> e.host().questOn(q) && (only == null || only.contains(q.fullId())), false);
+    }
+
+    /**
+     * The playtests tab: while it's on, every showcase quest a player can start without an operator ({@code start: offer},
+     * one of their own), whatever its mod's showcase switch says. A finished one can be run again, whatever its
+     * {@code repeat} says. By mod as the Showcase tab is; inside a mod, what it does with others comes last.
+     */
+    public List<Offer> playtests(Collection<String> ids, String player) {
+        if (!e.host().playtests()) return List.of();
+        return showcase(ids, player, Starts::testable, true);
+    }
+
+    private static boolean testable(Quest q) {
+        return q.showcase() != null && !q.isShared() && !q.silent() && !q.retired() && q.availability().startsBy("offer");
+    }
+
+    private static int rank(Quest q, boolean testing) {
+        int r = q.showcase().rank();
+        return testing && Quest.Showcase.INTEGRATION.equals(q.showcase().kind()) ? 3 : r;
+    }
+
+    private List<Offer> showcase(Collection<String> ids, String player, Predicate<Quest> which, boolean testing) {
         List<Listing> all = new ArrayList<>();
         for (String id : ids) {
             Quest q = e.quest(id);
-            if (q == null || q.showcase() == null || q.silent() || q.retired() || only != null && !only.contains(id)) continue;
-            if (!e.host().questOn(q)) continue;
+            if (q == null || q.showcase() == null || q.silent() || q.retired() || !which.test(q)) continue;
             all.add(new Listing(q.mod(), q));
             List<String> missing = e.missingPartners(q);
             for (String mod : q.showcase().with()) {
@@ -100,7 +134,7 @@ public final class Starts {
         all.sort(Comparator.<Listing>comparingInt(l -> Director.OWN_MOD.equals(l.mod()) ? 0 : 1)
                 .thenComparing(l -> modName(l.mod()), String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(Listing::mod)
-                .thenComparingInt(l -> l.quest().showcase().rank())
+                .thenComparingInt(l -> rank(l.quest(), testing))
                 .thenComparing((x, y) -> x.quest().showcase().version() == null || y.quest().showcase().version() == null ? 0
                         : Quest.Showcase.compareVersions(y.quest().showcase().version(), x.quest().showcase().version()))
                 .thenComparingLong(l -> l.quest().showcase().order())
@@ -111,6 +145,7 @@ public final class Starts {
             Quest q = l.quest();
             List<String> needs = e.needs(q);
             String why = needs.isEmpty() ? why(q, player, "Not available on this server: ") : "Needs " + String.join(", ", needs) + ".";
+            if (testing && needs.isEmpty()) why = whyNotAgain(q.fullId(), player);
             Offer o = offer(q, why, player);
             List<String> others = new ArrayList<>();
             if (!l.mod().equals(q.mod())) others.add(modName(q.mod()));
@@ -118,9 +153,36 @@ public final class Starts {
                 if (!mod.equals(l.mod())) others.add(modName(mod));
             }
             boolean together = !q.showcase().with().isEmpty();
-            out.add(new Offer(o.quest(), o.title(), o.summary(), o.why(), o.modes(), o.greyed(), modName(l.mod()), together ? "with " + String.join(", ", others) : null));
+            out.add(new Offer(o.quest(), o.title(), o.summary(), o.why(), o.modes(), o.greyed(), modName(l.mod()), together ? "with " + String.join(", ", others) : null, o.running(),
+                    testing ? played(q, player) : null));
         }
         return out;
+    }
+
+    private Played played(Quest q, String player) {
+        Instance.State st = e.history(player).get(q.fullId());
+        Long at = e.endedAt(q.fullId(), player);
+        return new Played(q.showcase().plan(), st == Instance.State.COMPLETE ? "complete" : st == Instance.State.FAILED ? "failed" : null, at == null ? 0 : at);
+    }
+
+    private String whyNotAgain(String id, String player) {
+        String why = dormant(id, "Not available on this server: ");
+        return why != null ? why : words(id, player, e.unavailable(id, player, true));
+    }
+
+    /** Start, or Run again, in the playtests tab. */
+    public Outcome again(String quest, String mode, String player, String playerName) {
+        Quest q = e.quest(quest);
+        if (q == null || !e.host().playtests() || !testable(q)) return new Outcome("That quest isn't listed any more.", null);
+        if (on(quest, player)) return new Outcome(null, null);
+        String why = whyNotAgain(quest, player);
+        if (why != null) return new Outcome(why, null);
+        try {
+            e.start(quest, player, false, mode, null);
+            return new Outcome(null, "quest log: " + playerName + " started " + quest + " from the playtests tab" + (mode == null ? "" : " (" + mode + ")"));
+        } catch (RuntimeException ex) {
+            return new Outcome("Couldn't start it: " + ex.getMessage(), null);
+        }
     }
 
     /** A mod's name from its id: {@code Hledjolf:SpellCrafter} is SpellCrafter. */
@@ -178,13 +240,36 @@ public final class Starts {
         List<Offer> out = new ArrayList<>();
         for (Quest q : e.offered(player)) {
             out.add(new Offer(q.fullId(), q.title(), q.summary(), null, q.isShared() ? List.of() : e.availableModes(q.fullId(), player),
-                    q.isShared() ? Map.of() : e.greyedModes(q.fullId(), player), null, null));
+                    q.isShared() ? Map.of() : e.greyedModes(q.fullId(), player), null, null, false));
         }
         return out;
     }
 
     private Offer offer(Quest q, String why, String player) {
-        return new Offer(q.fullId(), q.title(), q.summary(), why, e.availableModes(q.fullId(), player), e.greyedModes(q.fullId(), player), null, null);
+        boolean on = on(q.fullId(), player);
+        return new Offer(q.fullId(), q.title(), q.summary(), on ? null : why, e.availableModes(q.fullId(), player), e.greyedModes(q.fullId(), player), null, null, on);
+    }
+
+    /** Whether a player is on a quest now: their own run, or one for everyone that they're in. */
+    private boolean on(String id, String player) {
+        for (Instance in : e.running()) {
+            if (!in.test && in.quest.fullId().equals(id) && (player.equals(in.starter) || in.participants().contains(player))) return true;
+        }
+        return false;
+    }
+
+    /** Start over in the Quest Log, after the player said they're sure. */
+    public Outcome startOver(String quest, String player, String playerName) {
+        String why = Recover.startOver(e, quest, player);
+        return new Outcome(why == null ? null : text.apply(player, why), why == null ? "quest log: " + playerName + " started " + quest + " over" : null);
+    }
+
+    /** "I lost my ..." in the Quest Log: what to tell the player. */
+    public String lost(String quest, String item, String player) {
+        for (Instance in : e.running()) {
+            if (!in.test && in.quest.fullId().equals(quest) && in.participants().contains(player)) return e.host().giveLost(in, player, item);
+        }
+        return text.apply(player, "questgenerator.log.not_running");
     }
 
     private String why(Quest q, String player, String dormantLead) {
@@ -200,12 +285,23 @@ public final class Starts {
     }
 
     private String unavailable(String id, String player) {
-        String key = e.unavailable(id, player);
+        return words(id, player, e.unavailable(id, player));
+    }
+
+    /** Why a quest is unavailable, in words, from its text key. */
+    private String words(String id, String player, String key) {
         if (key == null) return null;
+        if (Engine.CHAIN.equals(key)) return chain(id, player);
         // A quest whose "requires" is what's in the way says so itself, with its hint (11).
         Quest q = e.quest(id);
         String hint = NOT_YET.equals(key) && q != null && q.availability().requires() != null ? q.availability().requires().hint() : null;
         return text.apply(player, hint != null && e.host().hintsOn(player) ? hint : key);
+    }
+
+    /** "You still have Sample: The follow-up running. Finish it first." */
+    private String chain(String id, String player) {
+        String title = e.titleKey(e.chainBlocker(id, player));
+        return Text.fill(text.apply(player, "questgenerator.talk.chain_named"), n -> "quest".equals(n) ? text.apply(player, title) : null);
     }
 
     private static final String NOT_YET = "questgenerator.talk.not_yet";
@@ -223,6 +319,7 @@ public final class Starts {
     public Outcome start(String quest, String mode, String player, String playerName) {
         Quest q = e.quest(quest);
         if (q == null) return new Outcome("That quest isn't loaded any more.", null);
+        if (on(quest, player)) return new Outcome(null, null); // it began since the list was drawn: shown, as Continue does
         String in = mode == null ? "" : " (" + mode + ")";
         if (q.isShared()) {
             if (!operator.test(player)) return new Outcome("An operator starts this one.", null);
@@ -234,7 +331,7 @@ public final class Starts {
             }
         }
         String why = e.unavailable(quest, player);
-        if (why != null) return new Outcome(text.apply(player, why), null);
+        if (why != null) return new Outcome(unavailable(quest, player), null);
         try {
             Instance i = e.start(quest, player, false, mode, null);
             return new Outcome(i == null ? "It's already running." : null, "quest log: " + playerName + " started " + quest + in);
@@ -246,9 +343,10 @@ public final class Starts {
     /** Accept in the Quest Log's Offered tab. */
     public Outcome accept(String quest, String mode, String player, String playerName) {
         if (e.quest(quest) == null) return new Outcome("That quest isn't loaded any more.", null);
+        if (on(quest, player)) return new Outcome(null, null);
         try {
             String why = e.accept(quest, player, mode);
-            if (why != null) return new Outcome(text.apply(player, why), null);
+            if (why != null) return new Outcome(Engine.CHAIN.equals(why) ? chain(quest, player) : text.apply(player, why), null);
             return new Outcome(null, "quest log: " + playerName + " accepted " + quest + (mode == null ? "" : " (" + mode + ")"));
         } catch (RuntimeException ex) {
             return new Outcome("Couldn't accept it: " + ex.getMessage(), null);

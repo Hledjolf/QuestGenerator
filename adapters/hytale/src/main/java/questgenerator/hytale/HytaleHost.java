@@ -59,6 +59,8 @@ import questgenerator.run.Tri;
 final class HytaleHost implements Game {
     /** The metadata key on a quest spawn's item stack: its entity UUID, for matching a pickup (hytale.md). */
     static final String SPAWN_KEY = "QG_Spawn";
+    /** The metadata key on an owner-only quest spawn's item stack: the player id of the one who may pick it up. */
+    static final String OWNER_KEY = "QG_Owner";
 
     private final QuestGeneratorPlugin plugin;
     private final Rewards rewards;
@@ -145,12 +147,20 @@ final class HytaleHost implements Game {
     public Set<String> engines() {
         Set<String> e = engines;
         if (e == null) engines = e = findEngines();
-        // places and spells: asked each time, since Hal's Mapper and SpellCrafter publish their APIs as they start.
-        boolean places = halsMapper() != null, spells = spellCrafter() != null;
-        if (!places && !spells) return e;
+        // The rest: asked each time, since those mods publish their APIs as they start.
         Set<String> more = new java.util.HashSet<>(e);
-        if (places) more.add("places");
-        if (spells) more.add("spells");
+        if (halsMapper() != null) {
+            more.add("places");
+            if (halsMapper().can("spawners")) more.add(questgenerator.check.Dormancy.LIVE_SPAWNERS);
+        }
+        if (spellCrafter() != null) more.add("spells");
+        if (affordances() != null) {
+            more.add("affordances");
+            if (affordances().areas()) more.add(questgenerator.check.Dormancy.AFFORDANCE_AREAS);
+            if (affordances().nativeUse()) more.add(questgenerator.check.Dormancy.AFFORDANCE_NATIVE_USE);
+        }
+        if (plugin.bus() != null) more.add("deck_events");
+        if (loot() != null) more.add("loot");
         return Set.copyOf(more);
     }
 
@@ -169,6 +179,7 @@ final class HytaleHost implements Game {
         return switch (name) {
             case "hints" -> s.hints;
             case "markers" -> s.markers;
+            case "playtests" -> s.playtests;
             default -> false;
         };
     }
@@ -200,9 +211,16 @@ final class HytaleHost implements Game {
 
     @Override
     public Tri condition(String json, String subject) {
+        return condition(json, subject, null);
+    }
+
+    @Override
+    public Tri condition(String json, String subject, Pos here) {
         Conditions lib = Conditions.lookup();
         if (lib == null) return Tri.UNKNOWN;
-        Evaluation e = lib.evaluate(json, new Context(subject, null, Map.of(), Map.of(), 0));
+        Context about = new Context(subject, null, Map.of(), Map.of(), 0);
+        if (here != null) about = about.at(new hledjolf.conditions.api.Position(here.world(), here.x(), here.y(), here.z()));
+        Evaluation e = lib.evaluate(json, about);
         return switch (e.answer()) {
             case TRUE -> Tri.TRUE;
             case FALSE -> Tri.FALSE;
@@ -217,11 +235,30 @@ final class HytaleHost implements Game {
         return rewards == null ? null : gifts;
     }
 
-    /** Generous Operator, with each answer handed back on the world thread (it may answer on its own). */
-    private final Gifts gifts = new Gifts() {
+    /**
+     * Generous Operator, with each answer handed back on the world thread (it may answer on its own). Every call of
+     * {@link Gifts} is passed on: one left to its default does nothing (a lost item was never given again).
+     */
+    final Gifts gifts = new Gifts() {
         @Override
         public void give(List<String> kits, String player, String why, String forMod, java.util.function.Consumer<String> done) {
             rewards.give(kits, player, why, forMod, problem -> plugin.onWorld(() -> done.accept(problem)));
+        }
+
+        @Override
+        public void give(List<String> kits, String player, String why, String forMod, Size size, java.util.function.Consumer<String> done) {
+            rewards.give(kits, player, why, forMod, size, problem -> plugin.onWorld(() -> done.accept(problem)));
+        }
+
+        @Override
+        public void reissue(String kit, String player, String why, String forMod, java.util.function.Consumer<String> done) {
+            rewards.reissue(kit, player, why, forMod, problem -> plugin.onWorld(() -> done.accept(problem)));
+        }
+
+        @Override
+        public void fill(List<String> kits, String world, int x, int y, int z, String why, String forMod, Size size,
+                java.util.function.Consumer<String> done) {
+            rewards.fill(kits, world, x, y, z, why, forMod, size, problem -> plugin.onWorld(() -> done.accept(problem)));
         }
 
         @Override
@@ -243,6 +280,83 @@ final class HytaleHost implements Game {
     @Override
     public Mapper mapper() {
         return halsMapper();
+    }
+
+    @Override
+    public void listen(Set<String> types) {
+        EventBus bus = plugin.bus();
+        if (bus == null) return;
+        // Told after the bus has finished: an event may start a quest, which does a lot.
+        bus.listen(types, (type, world, json) -> plugin.afterwards(() -> plugin.director().heard(type, world, questgenerator.json.Json.parseObject(json))));
+    }
+
+    @Override
+    public String command(String line, boolean macro, String as) {
+        return DeckRunner.run(line, macro, as, plugin::questLog);
+    }
+
+    private DeckLoot loot;
+
+    @Override
+    public Loot loot() {
+        if (loot == null) loot = DeckLoot.find();
+        return loot;
+    }
+
+    @Override
+    public List<String> tagged(boolean mobs, String tag) {
+        List<String> out = new ArrayList<>();
+        try {
+            if (mobs) {
+                for (String role : NPCPlugin.get().getRoleTemplateNames(true)) {
+                    if (tagged(role, tag)) out.add(role);
+                }
+            } else {
+                for (String block : BlockType.getAssetMap().getAssetMap().keySet()) {
+                    if (tagged(block, tag)) out.add(block);
+                }
+            }
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        return out;
+    }
+
+    @Override
+    public boolean modItem(String item) {
+        try {
+            String pack = Item.getAssetMap().getAssetPack(item);
+            return pack != null && !pack.startsWith("Hytale:");
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private CustomAffordancesVerbs verbs;
+    private boolean verbsLooked;
+    private final Set<String> verbsTold = ConcurrentHashMap.newKeySet();
+
+    /** CustomAffordances' bindings, or null when it isn't installed. Looked up until it has had time to start. */
+    @Override
+    public CustomAffordancesVerbs affordances() {
+        if (!verbsLooked) {
+            // Its events come while it holds its own lock: they're acted on once it's done.
+            verbs = CustomAffordancesVerbs.find(new CustomAffordancesVerbs.Heard() {
+                @Override
+                public void completed(String handle, String player) {
+                    plugin.afterwards(() -> plugin.director().performed(handle, player));
+                }
+
+                @Override
+                public void lost(String handle, String player, String reason, String type, int facing) {
+                    plugin.afterwards(() -> plugin.director().blockLost(handle, player, reason, type, facing));
+                }
+            }, line -> {
+                if (verbsTold.add(line)) plugin.questLog(line);
+            });
+            verbsLooked = verbs != null || System.currentTimeMillis() - created > 120_000;
+        }
+        return verbs;
     }
 
     private SpellCrafterCasts spellCrafter;
@@ -570,7 +684,30 @@ final class HytaleHost implements Game {
     }
 
     @Override
-    public String spawnItem(String item, Pos at, double x, double z, boolean ownerOnly) {
+    public boolean onFoot(Pos at, double tx, double tz, double within) {
+        World w = world();
+        return w != null && onFoot(w, at, tx, tz, within) != null;
+    }
+
+    @Override
+    public String inHand(String player) {
+        PlayerRef p = player(player);
+        Ref<EntityStore> ref = p == null ? null : p.getReference();
+        if (ref == null || !ref.isValid()) return null;
+        ItemStack hand = com.hypixel.hytale.server.core.inventory.InventoryComponent.getItemInHand(ref.getStore(), ref);
+        return hand == null || hand.isEmpty() ? null : hand.getItemId();
+    }
+
+    @Override
+    public String itemName(String player, String item) {
+        com.hypixel.hytale.server.core.asset.type.item.config.Item i = com.hypixel.hytale.server.core.asset.type.item.config.Item.getAssetMap().getAsset(item);
+        String key = i == null ? null : i.getTranslationKey();
+        String name = key == null ? null : translateFor(player, key);
+        return name == null || name.equals(key) ? item.replace('_', ' ') : name;
+    }
+
+    @Override
+    public String spawnItem(String item, Pos at, double x, double z, String owner) {
         World w = world();
         if (w == null) return null;
         Store<EntityStore> s = w.getEntityStore().getStore();
@@ -579,11 +716,63 @@ final class HytaleHost implements Game {
         if (h == null) return null;
         UUID id = h.getComponent(UUIDComponent.getComponentType()).getUuid();
         ItemComponent ic = h.getComponent(ItemComponent.getComponentType());
-        ic.setItemStack(ic.getItemStack().withMetadata(SPAWN_KEY, new BsonString(id.toString())));
+        ItemStack st = ic.getItemStack().withMetadata(SPAWN_KEY, new BsonString(id.toString()));
+        if (owner != null) st = st.withMetadata(OWNER_KEY, new BsonString(owner));
+        ic.setItemStack(st);
         h.removeComponent(DespawnComponent.getComponentType());
         h.ensureComponent(PreventItemMerging.getComponentType());
-        if (ownerOnly) h.addComponent(PreventPickup.getComponentType(), PreventPickup.INSTANCE);
+        // The game's own pickup would give it to whoever walks over it; ownerPickups gives it to its owner alone.
+        if (owner != null) h.addComponent(PreventPickup.getComponentType(), PreventPickup.INSTANCE);
         return s.addEntity(h, AddReason.SPAWN) == null ? null : id.toString();
+    }
+
+    /** How near (blocks, from the player's feet) an owner must come to pick up an owner-only item. */
+    static final double OWNER_REACH = 1.6;
+
+    /**
+     * Gives each owner-only quest item to its owner once they stand by it, as the game's own pickup would: the stack
+     * keeps its spawn tag, so the inventory change counts it. Run on the world thread, a few times a second.
+     */
+    void ownerPickups() {
+        World w = world();
+        if (w == null) return;
+        Store<EntityStore> s = w.getEntityStore().getStore();
+        List<Ref<EntityStore>> owned = new ArrayList<>();
+        try {
+            s.forEachChunk(com.hypixel.hytale.component.query.Query.and(ItemComponent.getComponentType(), PreventPickup.getComponentType()), (chunk, buffer) -> {
+                for (int i = 0; i < chunk.size(); i++) {
+                    ItemComponent ic = chunk.getComponent(i, ItemComponent.getComponentType());
+                    ItemStack st = ic == null ? null : ic.getItemStack();
+                    if (st != null && !st.isEmpty() && st.getFromMetadataOrNull(OWNER_KEY, Codec.STRING) != null) owned.add(chunk.getReferenceTo(i));
+                }
+            });
+            for (Ref<EntityStore> ref : owned) {
+                if (ref == null || !ref.isValid()) continue;
+                ItemComponent ic = s.getComponent(ref, ItemComponent.getComponentType());
+                TransformComponent t = s.getComponent(ref, TransformComponent.getComponentType());
+                ItemStack st = ic == null ? null : ic.getItemStack();
+                PlayerRef owner = st == null ? null : player(st.getFromMetadataOrNull(OWNER_KEY, Codec.STRING));
+                Ref<EntityStore> me = owner == null ? null : owner.getReference();
+                if (t == null || me == null || !me.isValid() || me.getStore() != s) continue;
+                TransformComponent mine = s.getComponent(me, TransformComponent.getComponentType());
+                if (mine == null) continue;
+                Vector3d a = t.getPosition(), b = mine.getPosition();
+                double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+                if (dx * dx + dz * dz > OWNER_REACH * OWNER_REACH || dy < -1 || dy > 2.2) continue;
+                var given = com.hypixel.hytale.server.core.entity.entities.Player.giveItem(st, me, s);
+                if (given == null || !given.succeeded()) continue;
+                ItemStack left = given.getRemainder();
+                if (left != null && !left.isEmpty()) {
+                    ic.setItemStack(left);
+                    continue;
+                }
+                ic.setRemovedByPlayerPickup(true);
+                com.hypixel.hytale.server.core.entity.entities.Player.notifyPickupItem(me, st, new Vector3d(a.x, a.y, a.z), s);
+                s.removeEntity(ref, com.hypixel.hytale.component.RemoveReason.REMOVE);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            log("couldn't hand owner-only items over: " + e);
+        }
     }
 
     @Override
@@ -598,7 +787,7 @@ final class HytaleHost implements Game {
         List<String[]> out = new ArrayList<>();
         for (Ref<EntityStore> ref : found) {
             if (ref == null || !ref.isValid()) continue;
-            com.hypixel.hytale.server.npc.entities.NPCEntity npc = store.getComponent(ref, com.hypixel.hytale.server.npc.entities.NPCEntity.getComponentType());
+            com.hypixel.hytale.server.npc.components.NPCComponent npc = store.getComponent(ref, com.hypixel.hytale.server.npc.components.NPCComponent.getComponentType());
             UUIDComponent u = store.getComponent(ref, UUIDComponent.getComponentType());
             if (npc == null || u == null) continue;
             out.add(new String[] {u.getUuid().toString(), npc.getRoleName()});
@@ -614,9 +803,9 @@ final class HytaleHost implements Game {
     /** NPCs to give a role back to once they're loaded: entity id to role. */
     final Map<String, String> pendingRoles = new ConcurrentHashMap<>();
 
-    private static com.hypixel.hytale.server.npc.entities.NPCEntity npc(Ref<EntityStore> ref) {
+    private static com.hypixel.hytale.server.npc.components.NPCComponent npc(Ref<EntityStore> ref) {
         return ref == null || !ref.isValid() ? null
-                : ref.getStore().getComponent(ref, com.hypixel.hytale.server.npc.entities.NPCEntity.getComponentType());
+                : ref.getStore().getComponent(ref, com.hypixel.hytale.server.npc.components.NPCComponent.getComponentType());
     }
 
     private static Ref<EntityStore> loaded(String uuid) {
@@ -630,7 +819,7 @@ final class HytaleHost implements Game {
 
     @Override
     public String role(String entity) {
-        com.hypixel.hytale.server.npc.entities.NPCEntity e = npc(loaded(entity));
+        com.hypixel.hytale.server.npc.components.NPCComponent e = npc(loaded(entity));
         return e == null ? null : e.getRoleName();
     }
 
@@ -638,7 +827,7 @@ final class HytaleHost implements Game {
     @Override
     public String swapRole(String entity, String role) {
         Ref<EntityStore> ref = loaded(entity);
-        com.hypixel.hytale.server.npc.entities.NPCEntity e = npc(ref);
+        com.hypixel.hytale.server.npc.components.NPCComponent e = npc(ref);
         NPCPlugin np = NPCPlugin.get();
         if (e == null || e.getRole() == null || np == null || !np.hasRoleName(role)) return null;
         com.hypixel.hytale.server.npc.systems.RoleChangeSystem.requestRoleChange(ref, e.getRole(), np.getIndex(role), true, ref.getStore());
@@ -650,8 +839,63 @@ final class HytaleHost implements Game {
         if (swapRole(entity, role) == null) pendingRoles.put(entity, role);
     }
 
-    /** How near a spawn marker must be to the spot a quest names. */
-    private static final double MARKER_WITHIN = 2.5;
+    /**
+     * A lost item near a place: the nearest dropped stack of it on the ground, else the nearest container holding it.
+     * Only what's loaded can be seen; a dropped item is gone once the game despawns it.
+     */
+    @Override
+    public ItemSpot findItem(String item, Pos near, double within) {
+        World w = world(near.world());
+        if (w == null || item == null) return null;
+        double[] best = {within * within};
+        ItemSpot[] out = {null};
+        try {
+            w.getEntityStore().getStore().forEachChunk(ItemComponent.getComponentType(), (chunk, buffer) -> {
+                for (int i = 0; i < chunk.size(); i++) {
+                    ItemComponent ic = chunk.getComponent(i, ItemComponent.getComponentType());
+                    TransformComponent t = chunk.getComponent(i, TransformComponent.getComponentType());
+                    ItemStack st = ic == null ? null : ic.getItemStack();
+                    if (st == null || st.isEmpty() || t == null || !item.equals(st.getItemId())) continue;
+                    Vector3d p = t.getPosition();
+                    double dx = p.x - near.x(), dy = p.y - near.y(), dz = p.z - near.z(), d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 > best[0]) continue;
+                    best[0] = d2;
+                    out[0] = new ItemSpot(new Pos(near.world(), Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)), null);
+                }
+            });
+            if (out[0] != null) return out[0];
+            var cs = w.getChunkStore().getStore();
+            var boxType = com.hypixel.hytale.server.core.modules.block.components.ItemContainerBlock.getComponentType();
+            cs.forEachChunk(boxType, (chunk, buffer) -> {
+                for (int i = 0; i < chunk.size(); i++) {
+                    var info = chunk.getComponent(i, com.hypixel.hytale.server.core.modules.block.BlockModule.BlockStateInfo.getComponentType());
+                    var box = chunk.getComponent(i, boxType);
+                    org.joml.Vector3i at = new org.joml.Vector3i();
+                    if (info == null || box == null || !info.fillWorldPos(cs, at)) continue;
+                    double dx = at.x + 0.5 - near.x(), dy = at.y - near.y(), dz = at.z + 0.5 - near.z(), d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 > best[0] || !holds(box.getItemContainer(), item)) continue;
+                    best[0] = d2;
+                    String block = Blocks.get(w, at.x, at.y, at.z);
+                    out[0] = new ItemSpot(new Pos(near.world(), at.x, at.y, at.z), block == null ? "container" : block);
+                }
+            });
+        } catch (RuntimeException | LinkageError e) {
+            log("couldn't look for a lost " + item + ": " + e);
+        }
+        return out[0];
+    }
+
+    private static boolean holds(com.hypixel.hytale.server.core.inventory.container.ItemContainer c, String item) {
+        if (c == null) return false;
+        for (short i = 0; i < c.getCapacity(); i++) {
+            ItemStack st = c.getItemStack(i);
+            if (st != null && !st.isEmpty() && item.equals(st.getItemId())) return true;
+        }
+        return false;
+    }
+
+    /** How near a spawn marker must be to the spot a quest names: a found spawner is the floor beside its marker. */
+    private static final double MARKER_WITHIN = 4;
 
     /**
      * The creatures of the spawn marker at a position. Hal's Mapper's {@code spawner} finder answers with spawn markers,
@@ -735,14 +979,18 @@ final class HytaleHost implements Game {
      * none within {@code within}, the surface at {@code (tx, tz)}.
      */
     static Vector3d stand(World w, Pos at, double tx, double tz, double within) {
-        int[] c = null;
-        try {
-            c = Standing.find((x, y, z) -> Blocks.solid(w, x, y, z), at.x(), at.y(), at.z(), tx, tz, within);
-        } catch (RuntimeException e) {
-            // fall back to the surface
-        }
+        int[] c = onFoot(w, at, tx, tz, within);
         if (c != null) return new Vector3d(c[0] + 0.5, c[1], c[2] + 0.5);
         return new Vector3d(tx, groundY(w, tx, tz, at.y()), tz);
+    }
+
+    /** The nearest ground reachable on foot from {@code at}, or null. */
+    private static int[] onFoot(World w, Pos at, double tx, double tz, double within) {
+        try {
+            return Standing.find((x, y, z) -> Blocks.solid(w, x, y, z), at.x(), at.y(), at.z(), tx, tz, within);
+        } catch (RuntimeException e) {
+            return null; // the surface, then
+        }
     }
 
     private static String spawnAt(String role, World w, Vector3d p) {
@@ -800,8 +1048,8 @@ final class HytaleHost implements Game {
             try {
                 Ref<EntityStore> ref = w.getEntityRef(UUID.fromString(npc));
                 if (ref != null && ref.isValid()) {
-                    com.hypixel.hytale.server.npc.entities.NPCEntity e = ref.getStore().getComponent(ref,
-                            com.hypixel.hytale.server.npc.entities.NPCEntity.getComponentType());
+                    com.hypixel.hytale.server.npc.components.NPCComponent e = ref.getStore().getComponent(ref,
+                            com.hypixel.hytale.server.npc.components.NPCComponent.getComponentType());
                     com.hypixel.hytale.server.npc.role.Role role = e == null ? null : e.getRole();
                     String key = role == null ? null : role.getNameTranslationKey();
                     if (key != null && !key.isBlank()) {
@@ -823,7 +1071,7 @@ final class HytaleHost implements Game {
     static void nameplate(Store<EntityStore> s, Ref<EntityStore> ref, String nameKey) {
         String key = nameKey;
         if (key == null) {
-            com.hypixel.hytale.server.npc.entities.NPCEntity npc = s.getComponent(ref, com.hypixel.hytale.server.npc.entities.NPCEntity.getComponentType());
+            com.hypixel.hytale.server.npc.components.NPCComponent npc = s.getComponent(ref, com.hypixel.hytale.server.npc.components.NPCComponent.getComponentType());
             com.hypixel.hytale.server.npc.role.Role role = npc == null ? null : npc.getRole();
             key = role == null ? null : role.getNameTranslationKey();
             if (role != null && key != null && !key.isBlank()) ROLE_NAME_KEYS.put(role.getRoleName(), key);
@@ -847,6 +1095,62 @@ final class HytaleHost implements Game {
     public boolean setBlock(String world, int x, int y, int z, String block) {
         World w = world(world);
         return w != null && Blocks.set(w, x, y, z, block);
+    }
+
+    @Override
+    public boolean setBlock(String world, int x, int y, int z, String block, int facing) {
+        World w = world(world);
+        return w != null && Blocks.set(w, x, y, z, block, facing);
+    }
+
+    @Override
+    public int facingOf(String block, String facing) {
+        return Blocks.facingOf(block, facing);
+    }
+
+    @Override
+    public String baseBlock(String block) {
+        try {
+            BlockType t = BlockType.getAssetMap().getAsset(block);
+            String base = t != null && t.isState() ? t.getDefaultStateKey() : null;
+            return base == null ? block : base;
+        } catch (RuntimeException e) {
+            return block;
+        }
+    }
+
+    @Override
+    public int facing(String world, int x, int y, int z) {
+        World w = world(world);
+        return w == null ? 0 : Blocks.facing(w, x, y, z);
+    }
+
+    /**
+     * As CustomAffordances tells it: a bench, or a type with a Use interaction of its own. A type CustomAffordances gave
+     * a Use for its verbs (its interaction hint is one of its own) isn't one: that's the block a verb is bound to.
+     */
+    @Override
+    public boolean ownUse(String block) {
+        try {
+            com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType bt =
+                    com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType.getAssetMap().getAsset(block);
+            if (bt == null) return false;
+            if (bt.getBench() != null) return true;
+            var pk = bt.toPacket();
+            if (pk.interactions == null || String.valueOf(pk.interactionHint).startsWith("customaffordances.")) return false;
+            for (var k : pk.interactions.keySet()) {
+                if (k.name().equals("Use")) return true;
+            }
+            return false;
+        } catch (RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean isContainer(String world, int x, int y, int z) {
+        World w = world(world);
+        return w != null && Blocks.container(w, x, y, z) != null;
     }
 
     @Override

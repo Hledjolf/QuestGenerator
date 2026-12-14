@@ -30,7 +30,7 @@
     "progress": "personal"
   },
   "availability": {
-    "start": "command",
+    "start": "offer",
     "repeat": "always",
     "requires": {
       "type": "quest",

@@ -69,7 +69,8 @@ final class Placing {
         }
         int x = (int) Math.floor(at.x());
         int z = (int) Math.floor(at.z());
-        int y = height(in, n, at, world, x, z);
+        // Where the quest placed a block before (its alias was moved there), it goes in the same cell, not on top of it.
+        int y = placedAt(in, world, x, (int) Math.floor(at.y()), z) ? (int) Math.floor(at.y()) : height(in, n, at, world, x, z);
         String old = d.game.block(world, x, y, z);
         if (old == null) {
             // Not loaded: ask for it (every 30 s at most per chunk), and place it once it is.
@@ -82,16 +83,44 @@ final class Placing {
             }
             return false;
         }
-        if (!d.game.setBlock(world, x, y, z, id)) {
+        String facing = n.text("facing");
+        int turn = facing == null ? -1 : d.game.facingOf(id, facing);
+        if (facing != null && turn < 0) d.log(in, "place_block " + id + ": it can't face " + facing + ", placed its own way");
+        if (!(turn < 0 ? d.game.setBlock(world, x, y, z, id) : d.game.setBlock(world, x, y, z, id, turn))) {
             d.log(in, "place_block " + id + " at " + x + "," + y + "," + z + ": couldn't (unknown block?)");
             return true;
         }
-        in.recordSpawn(BLOCK_GROUP, BLOCK_PREFIX + new Pos(world, x, y, z).text() + "|" + old + "|" + id);
+        // Placed there again (a step that puts its block back): cleanup still restores what stood there first.
+        String here = BLOCK_PREFIX + new Pos(world, x, y, z).text() + "|";
+        String first = old;
+        for (String k : in.ledger().keySet()) {
+            if (!k.startsWith(here)) continue;
+            int bar = k.indexOf('|', here.length());
+            if (bar > 0) first = k.substring(here.length(), bar);
+        }
+        in.forget(here);
+        in.recordSpawn(BLOCK_GROUP, here + first + "|" + id);
         // The alias is where the block really went (on the ground, or under it), so "use it at" counts there.
         in.fillAlias(n.text("at"), new Pos(world, x + 0.5, y, z + 0.5).text());
-        d.log(in, "place_block " + id + (n.flag("bury") ? " (buried)" : "") + " at " + x + "," + y + "," + z + ", was " + old);
-        if (n.text("fill") != null) fill(in, n.text("fill"), world, x, y, z);
+        d.log(in, "place_block " + id + (n.flag("bury") ? " (buried)" : "") + (turn < 0 ? "" : " facing " + facing + " (" + turn + ")") + " at " + x + "," + y + "," + z + ", was " + old);
+        if (n.text("fill") != null) {
+            if (in.paidBefore.contains(FILL + n.pointer())) {
+                d.log(in, "place_block fill " + n.text("fill") + ": opened before they started over, so it's empty this time");
+            } else {
+                if (!in.test) in.recordSpawn(FILLED_GROUP, filled(world, x, y, z) + n.pointer());
+                fill(in, n.text("fill"), world, x, y, z);
+            }
+        }
         return true;
+    }
+
+    /** What {@link Instance#paid} calls a chest that was opened; its action's pointer follows. */
+    private static final String FILL = "fill ";
+    /** The ledger group noting which action filled which chest. */
+    private static final String FILLED_GROUP = "~filled";
+
+    private static String filled(String world, int x, int y, int z) {
+        return "filled@" + new Pos(world, x, y, z).text() + "|";
     }
 
     /**
@@ -100,9 +129,17 @@ final class Placing {
      * column, which over a cave is its roof. A spot set a distance from somewhere follows the spawn rule: solid
      * ground at about its own height, else the surface. A buried one goes two blocks under its floor.
      */
+    private static boolean placedAt(Instance in, String world, int x, int y, int z) {
+        String here = BLOCK_PREFIX + new Pos(world, x, y, z).text() + "|";
+        for (String k : in.ledger().keySet()) {
+            if (k.startsWith(here)) return true;
+        }
+        return false;
+    }
+
     private int height(Instance in, Node n, Pos at, String world, int x, int z) {
         double ground = d.game.groundY(world, at.x(), at.z(), at.y());
-        Node alias = in.quest.aliases().get(n.text("at"));
+        Node alias = in.aliasNode(n.text("at"));
         String anchor = alias == null ? null : alias.text("anchor");
         boolean found = alias == null || "route".equals(alias.type()) || anchor != null && List.of("site", "prefab", "nearest", "place").contains(anchor);
         int[] floor = n.flag("bury") && !found ? null : d.game.floorNear(world, x, (int) Math.floor(at.y()), z);
@@ -136,7 +173,7 @@ final class Placing {
             return;
         }
         String why = d.text(in.starter, in.quest.title());
-        g.fill(List.of(qualified), world, x, y, z, why, in.quest.mod(), problem -> {
+        g.fill(List.of(qualified), world, x, y, z, why, in.quest.mod(), Director.sizeOf(in.quest), problem -> {
             if (problem == null) {
                 boolean owed = ChestFills.filled(in, ref);
                 d.log(in, "place_block fill " + qualified + " at " + x + "," + y + "," + z + ": filled" + (owed ? "" : " (it had already been opened and paid out)"));
@@ -150,6 +187,12 @@ final class Placing {
     void opened(String player, String world, int x, int y, int z) {
         Engine e = d.engine();
         if (e == null || player == null || world == null) return;
+        String here = filled(world, x, y, z);
+        for (Instance in : e.running()) {
+            for (String ref : in.ledger().keySet()) {
+                if (ref.startsWith(here)) in.paid.add(FILL + ref.substring(here.length()));
+            }
+        }
         for (ChestFills.Owed o : ChestFills.opened(e.running(), world, x, y, z)) {
             d.log(o.in(), "place_block fill " + o.kit() + ": the chest wasn't filled, so " + d.game.name(player) + " gets it for opening it");
             d.giving.give(o.in(), List.of(o.kit()), player, o.in().quest.title());
@@ -184,20 +227,26 @@ final class Placing {
         }
     }
 
+    /** Whether the block there is still the one placed, whatever state it's in (a lid open, spikes raised by another mod). */
+    private boolean same(String placed, String now) {
+        return now != null && (placed.equals(now) || d.game.baseBlock(placed).equals(d.game.baseBlock(now)));
+    }
+
     /** Puts one placed block back unless players changed or opened it; false when its chunk isn't loaded. */
     private boolean clean(Instance in, String world, int x, int y, int z, String old, String placed) {
         String now = d.game.block(world, x, y, z);
         if (now == null) return false;
         String at = x + "," + y + "," + z;
-        boolean opened = touched.remove(at);
+        // Only a container is opened by being used: a barrel that was searched is cleaned up like any other block.
+        boolean opened = touched.remove(at) && d.game.isContainer(world, x, y, z);
         // quest-format.md 8: an opened chest is left as the players made it. A test's opened chest stays until
         // the author presses Stop, tries again or leaves.
-        if (opened && !in.test && placed.equals(now)) {
+        if (opened && !in.test && same(placed, now)) {
             d.log(in, "cleanup: " + placed + " at " + at + " was opened, left as it is");
-        } else if (opened && in.test && placed.equals(now) && in.starter != null) {
+        } else if (opened && in.test && same(placed, now) && in.starter != null) {
             leftovers.computeIfAbsent(in.starter, k -> new ArrayList<>()).add(new Leftover(world, x, y, z, old, placed));
             d.log(in, "cleanup: " + placed + " at " + at + " was opened in a test, left until Stop");
-        } else if (placed.equals(now)) {
+        } else if (same(placed, now)) {
             // An untouched chest's contents (a fill) go with it, not onto the ground.
             int emptied = d.game.emptyContainer(world, x, y, z);
             boolean back = d.game.setBlock(world, x, y, z, old);
@@ -215,7 +264,7 @@ final class Placing {
         if (l == null) return 0;
         int n = 0;
         for (Leftover b : l) {
-            if (!b.placed().equals(d.game.block(b.world(), b.x(), b.y(), b.z()))) continue;
+            if (!same(b.placed(), d.game.block(b.world(), b.x(), b.y(), b.z()))) continue;
             d.game.emptyContainer(b.world(), b.x(), b.y(), b.z());
             if (d.game.setBlock(b.world(), b.x(), b.y(), b.z(), b.old())) n++;
         }

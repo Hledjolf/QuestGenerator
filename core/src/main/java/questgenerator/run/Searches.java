@@ -173,6 +173,18 @@ final class Searches {
         }
     }
 
+    /** Forgets what was asked and answered for an alias, so it can be asked again or filled another way. */
+    void drop(Instance in, String alias) {
+        Mapper m = d.game.mapper();
+        for (Job j : List.copyOf(jobs)) {
+            if (j.in() != in || !j.alias().equals(alias)) continue;
+            jobs.remove(j);
+            if (m != null) m.cancel(j.handle());
+        }
+        for (Map<String, ?> kept : List.of(spares, whys, sites)) kept.remove(key(in, alias));
+        asked.remove(key(in, alias));
+    }
+
     /** UNKNOWN while the provider is asked, or while what the alias is filled from (a route's ends, its anchor) is. */
     Tri fillState(Instance in, String alias, int depth) {
         if (in.alias(alias) != null) return Tri.TRUE;
@@ -230,6 +242,7 @@ final class Searches {
                         + (r.why() == null ? "" : ", " + r.why()) + ")");
                 if (r.why() != null) whys.put(key(j.in(), j.alias()), r.why());
                 if ("route".equals(j.node().type())) nextSite(j.in(), j.alias(), j.node());
+                else if (j.node().fields().get("otherwise") != null) d.refilled(j.in());
                 continue;
             }
             j.in().fillAlias(j.alias(), value);

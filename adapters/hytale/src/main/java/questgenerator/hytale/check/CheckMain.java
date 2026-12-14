@@ -20,6 +20,7 @@ import questgenerator.check.PackCheck;
 import questgenerator.check.PackCheck.Level;
 import questgenerator.check.PackCheck.Line;
 import questgenerator.check.PackCheck.Pack;
+import questgenerator.check.SharedConditions;
 import questgenerator.json.Json;
 
 /**
@@ -76,12 +77,13 @@ public final class CheckMain {
             for (Path p : with) others.add(pack(p, null));
             if (own != null && others.stream().noneMatch(o -> o.mod().equals(own.mod()))) others.add(own);
             List<Checked> done = new ArrayList<>();
+            SharedConditions.Rules rules = deckRules(with, err);
             if (Files.isDirectory(target.resolve("overrides")) && !Files.isDirectory(target.resolve("questgenerator"))) {
-                overrides(target.resolve("overrides"), others, done);
+                overrides(target.resolve("overrides"), others, done, rules);
             } else {
                 Pack p = pack(target, mod);
                 if (p.files().isEmpty()) throw new IOException("no quest files in " + target + " (questgenerator/**.json)");
-                done.add(new Checked(p.mod(), PackCheck.check(p, others, release, private_)));
+                done.add(new Checked(p.mod(), PackCheck.check(p, others, release, private_, rules)));
             }
             return report(done, json, out);
         } catch (IOException | RuntimeException e) {
@@ -137,7 +139,7 @@ public final class CheckMain {
     }
 
     /** A server's {@code overrides/} folder: {@code <Group>_<Name>/} for each mod, checked against the mods given. */
-    private static void overrides(Path dir, List<Pack> others, List<Checked> done) throws IOException {
+    private static void overrides(Path dir, List<Pack> others, List<Checked> done, SharedConditions.Rules rules) throws IOException {
         List<Path> folders;
         try (Stream<Path> l = Files.list(dir)) {
             folders = l.filter(Files::isDirectory).sorted().toList();
@@ -150,9 +152,71 @@ public final class CheckMain {
                 done.add(new Checked(what, new PackCheck.Result(List.of(), List.of(), List.of(), List.of(new Line(Level.UNCHECKED, PackCheck.OTHER_MOD, "", "", "",
                         "the overrides of " + name + ": that mod isn't here (give its jar with --with)")))));
             } else {
-                done.add(new Checked(what, PackCheck.checkOverrides(p, json(f), others)));
+                done.add(new Checked(what, PackCheck.checkOverrides(p, json(f), others, rules)));
             }
         }
+    }
+
+    // ---- CommandDeck's rules for conditions ------------------------------------------------------------------------
+
+    /** The class in CommandDeck's jar that checks conditions; it needs no game to check one. */
+    private static final String LIBRARY = "hledjolf.conditions.Library";
+
+    /**
+     * CommandDeck's own check of a condition, from its jar among those given (the first that has its condition library),
+     * or null. It runs in a loader of its own, without the game: what it can't tell offline (whether a type is
+     * registered, or answered on this game) is left out, and only a condition that doesn't fit its type's rules counts.
+     */
+    static SharedConditions.Rules deckRules(List<Path> jars, PrintStream err) {
+        for (Path jar : jars) {
+            if (!hasLibrary(jar)) continue;
+            try {
+                java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[] {jar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
+                Class<?> lib = Class.forName(LIBRARY, true, loader);
+                java.lang.reflect.Constructor<?> make = null;
+                for (java.lang.reflect.Constructor<?> k : lib.getConstructors()) {
+                    if (k.getParameterCount() == 4) make = k;
+                }
+                if (make == null) throw new NoSuchMethodException(LIBRARY + "(facts, warn, nanos, budget)");
+                java.util.function.Consumer<String> quiet = s -> { };
+                java.util.function.LongSupplier nanos = System::nanoTime;
+                java.util.function.IntSupplier budget = () -> 1000;
+                Object library = make.newInstance(null, quiet, nanos, budget);
+                java.lang.reflect.Method validate = lib.getMethod("validate", String.class);
+                return json -> faults(library, validate, json);
+            } catch (ReflectiveOperationException | IOException | RuntimeException | LinkageError e) {
+                err.println("CommandDeck's condition check couldn't be loaded from " + jar + ": " + e);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasLibrary(Path jar) {
+        if (!Files.isRegularFile(jar)) return false;
+        try (FileSystem z = FileSystems.newFileSystem(jar)) {
+            return Files.isRegularFile(z.getPath("/" + LIBRARY.replace('.', '/') + ".class"));
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Problems with code {@code INVALID} or {@code WRONG_GAME}: the others need a running server to say. */
+    private static List<SharedConditions.Fault> faults(Object library, java.lang.reflect.Method validate, String json) {
+        List<SharedConditions.Fault> out = new ArrayList<>();
+        try {
+            for (Object p : (List<?>) validate.invoke(library, json)) {
+                String code = String.valueOf(p.getClass().getMethod("code").invoke(p));
+                if (!"INVALID".equals(code) && !"WRONG_GAME".equals(code)) continue;
+                Object pointer = p.getClass().getMethod("pointer").invoke(p);
+                Object message = p.getClass().getMethod("message").invoke(p);
+                out.add(new SharedConditions.Fault(pointer == null ? "" : pointer.toString(), String.valueOf(message)));
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Throwable why = e.getCause() == null ? e : e.getCause();
+            out.add(new SharedConditions.Fault("", "CommandDeck's check failed on it: " + why));
+        }
+        return out;
     }
 
     // ---- reading a mod -------------------------------------------------------------------------------------------

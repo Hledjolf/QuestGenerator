@@ -57,7 +57,18 @@ public final class Talks {
         }
     }
 
-    private record Open(Giver giver, Dialogue dialogue, String node, String npc, String role, long since, List<Integer> shown) {}
+    /**
+     * @param shown what's shown, in order: a choice's index in its node, or below 0 one of ours ({@link #OVER} and down:
+     *              start over the quest offered at that place; {@link #YES}, {@link #NO}: the answer when asked to be sure)
+     * @param sure  the quest the player is being asked about, or null
+     */
+    private record Open(Giver giver, Dialogue dialogue, String node, String npc, String role, long since, List<Integer> shown, String sure) {
+        Open(Giver giver, Dialogue dialogue, String node, String npc, String role, long since, List<Integer> shown) {
+            this(giver, dialogue, node, npc, role, since, shown, null);
+        }
+    }
+
+    private static final int YES = -1, NO = -2, OVER = -10;
 
     private final Engine engine;
     private final Host host;
@@ -154,7 +165,41 @@ public final class Talks {
         }
         if (node == null) return null;
         host.log(null, "talk: " + player + " with " + g.mod() + "/" + g.id() + ", node " + node);
-        return show(player, new Open(g, d, node, npc, role, host.now(), List.of()));
+        return show(player, new Open(g, d, node, npc, role, host.now(), List.of()), true);
+    }
+
+    /** "Start Errand over", for each running quest of this giver's that allows it. */
+    private List<Integer> overs(Giver g, String player) {
+        List<Integer> out = new ArrayList<>();
+        for (int k = 0; k < g.offers().size(); k++) {
+            Instance in = Recover.live(engine, full(g.mod(), g.offers().get(k)), player);
+            if (in != null && Recover.canStartOver(engine, in, player)) out.add(OVER - k);
+        }
+        return out;
+    }
+
+    private Option own(Open o, int number, int what, String player) {
+        if (what == YES || what == NO) return new Option(number, what == YES ? "questgenerator.talk.over_yes" : "questgenerator.talk.over_no", null, true, null, 0);
+        return new Option(number, named("questgenerator.talk.start_over", full(o.giver().mod(), o.giver().offers().get(OVER - what)), player), null, true, null, 0);
+    }
+
+    private String named(String key, String quest, String player) {
+        return Text.fill(host.text(player, key), n -> "quest".equals(n) ? host.text(player, engine.titleKey(quest)) : null);
+    }
+
+    /** One of our own answers was picked: start over asks once, in the same window. */
+    private View chooseOwn(String player, Open o, int what) {
+        if (what == NO) return show(player, new Open(o.giver(), o.dialogue(), o.node(), o.npc(), o.role(), host.now(), List.of()), true);
+        if (what == YES) {
+            open.remove(player);
+            String why = Recover.startOver(engine, o.sure(), player);
+            return new View(player, o.npc(), o.role(), o.giver().mod(), null, List.of(), true, why);
+        }
+        String quest = full(o.giver().mod(), o.giver().offers().get(OVER - what));
+        Open asked = new Open(o.giver(), o.dialogue(), o.node(), o.npc(), o.role(), host.now(), List.of(YES, NO), quest);
+        open.put(player, asked);
+        return new View(player, o.npc(), o.role(), o.giver().mod(), null, List.of(own(asked, 1, YES, player), own(asked, 2, NO, player)), false,
+                named("questgenerator.log.over_sure", quest, player));
     }
 
     /**
@@ -199,6 +244,7 @@ public final class Talks {
         if (o == null || talkingTo(player) == null || text == null) return null;
         Dialogue.DialogueNode n = o.dialogue().nodes().get(o.node());
         for (int index : o.shown()) {
+            if (index < 0) continue;
             Dialogue.Choice c = n.choices().get(index);
             if (c.keyword() == null) continue;
             for (String phrase : host.phrases(null, player, c.keyword())) {
@@ -224,6 +270,7 @@ public final class Talks {
     // ---- inside -------------------------------------------------------------------------------------------
 
     private View choose(String player, Open o, int index) {
+        if (index < 0) return chooseOwn(player, o, index);
         Dialogue.Choice c = o.dialogue().nodes().get(o.node()).choices().get(index);
         Instance ctx = context(o.giver(), o.dialogue(), player);
         String blocked = blocked(o, c, index, player, ctx);
@@ -241,8 +288,16 @@ public final class Talks {
         return c.list() == null ? next : next.withLine(next.line(), next.note(), c.list());
     }
 
-    /** Opens a node: records what's shown, and tells quests the player reached it ({@code talk}). */
     private View show(String player, Open at) {
+        return show(player, at, false);
+    }
+
+    /**
+     * Opens a node: records what's shown, and tells quests the player reached it ({@code talk}).
+     *
+     * @param first whether the conversation opens here: then a running quest can be started over from it
+     */
+    private View show(String player, Open at, boolean first) {
         Dialogue.DialogueNode n = at.dialogue().nodes().get(at.node());
         // First the talk (it may finish a step, which opens choices here), then what's shown.
         engine.event(Event.of("talk", player).withRef(at.npc()).withId(at.role()).saying(at.node()));
@@ -257,7 +312,13 @@ public final class Talks {
             long wait = Math.max(0, cooldowns.getOrDefault(cooldownKey(at, k, player), 0L) - host.now());
             options.add(new Option(shown.size(), c.line(), c.keyword(), why == null, why == null ? null : reason(c, why), wait));
         }
-        boolean ends = n.choices().isEmpty();
+        if (first) {
+            for (int own : overs(at.giver(), player)) {
+                shown.add(own);
+                options.add(own(at, shown.size(), own, player));
+            }
+        }
+        boolean ends = n.choices().isEmpty() && options.isEmpty();
         Open now = new Open(at.giver(), at.dialogue(), at.node(), at.npc(), at.role(), host.now(), shown);
         if (ends) open.remove(player);
         else open.put(player, now);
@@ -270,6 +331,10 @@ public final class Talks {
         List<Option> options = new ArrayList<>();
         for (int i = 0; i < o.shown().size(); i++) {
             int k = o.shown().get(i);
+            if (k < 0) {
+                options.add(own(o, i + 1, k, player));
+                continue;
+            }
             Dialogue.Choice c = n.choices().get(k);
             String why = blocked(o, c, k, player, ctx);
             long wait = Math.max(0, cooldowns.getOrDefault(cooldownKey(o, k, player), 0L) - host.now());

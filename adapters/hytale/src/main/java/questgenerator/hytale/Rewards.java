@@ -28,6 +28,8 @@ final class Rewards implements questgenerator.run.Game.Gifts {
     private final String version;
     /** {@code GiveRequest.intoContainer}, Generous Operator 1.1.0's container fill; null on an older jar. */
     private final Method intoContainer;
+    /** {@code GiveRequest.sized(zone, band)}, Generous Operator 1.2's; null on an older jar, whose gifts aren't sized. */
+    private Method sized;
 
     private Rewards(Method get, Method forQuest, Method reissue, Method give, Class<?> listenerType, String version, Method intoContainer) {
         this.get = get;
@@ -74,10 +76,17 @@ final class Rewards implements questgenerator.run.Game.Gifts {
                     log.accept("Generous Operator can't fill containers (no intoContainer): a quest chest's kit goes to whoever opens it.");
                 }
                 Method intoContainer = fill;
-                current = new Rewards(get,
+                Rewards r = new Rewards(get,
                         request.getMethod("forQuest", List.class, String.class, String.class, String.class, Integer.class),
                         request.getMethod("reissue", String.class, String.class, String.class, String.class),
                         gifts.getMethod("give", request, String.class, listener), listener, v, intoContainer);
+                // Sizes are found by the method too: from Generous Operator 1.2, a gift says its quest's zone and band.
+                try {
+                    r.sized = request.getMethod("sized", int.class, String.class);
+                } catch (NoSuchMethodException e) {
+                    log.accept("Generous Operator " + v + " doesn't size gifts by band (1.2 does): drawn kits fill to their own default.");
+                }
+                current = r;
                 return current;
             } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
                 log.accept("Generous Operator's API couldn't be reached (" + e + "): rewards are off.");
@@ -108,11 +117,27 @@ final class Rewards implements questgenerator.run.Game.Gifts {
      */
     @Override
     public void give(List<String> kits, String player, String reason, String forMod, Consumer<String> done) {
-        give(kits, player, reason, forMod, null, done);
+        give(kits, player, reason, forMod, (Integer) null, done);
     }
 
     void give(List<String> kits, String player, String reason, String forMod, Integer powerLimit, Consumer<String> done) {
         start(() -> forQuest.invoke(null, kits, player, reason, forMod, powerLimit), done);
+    }
+
+    @Override
+    public void give(List<String> kits, String player, String reason, String forMod, Size size, Consumer<String> done) {
+        start(() -> sized(forQuest.invoke(null, kits, player, reason, forMod, null), size), done);
+    }
+
+    /** A request sized for its quest, when Generous Operator can be told; otherwise as it is. */
+    private Object sized(Object request, Size size) throws ReflectiveOperationException {
+        if (size == null || sized == null || size.band() == null) return request;
+        return sized.invoke(request, (int) Math.min(Integer.MAX_VALUE, size.zone()), size.band());
+    }
+
+    /** Whether gifts are sized ({@code GiveRequest.sized}). */
+    boolean sizes() {
+        return sized != null;
     }
 
     /**
@@ -167,10 +192,27 @@ final class Rewards implements questgenerator.run.Game.Gifts {
      * constructor.md 5): null when it would be given, or can't be told; otherwise why not.
      */
     String check(String kit, String player, String forMod) {
-        Object[] c = checked.get(kit + "|" + forMod);
+        return check(kit, player, forMod, null);
+    }
+
+    /**
+     * Generous Operator's size for a kit given for a quest of this zone and band: {@code over} when it pays more than
+     * the band does, {@code within}, or null when it can't be told (before Generous Operator 1.2).
+     */
+    String size(String kit, String forMod, long zone, String band) {
+        Size s = new Size(zone, band);
+        check(kit, null, forMod, s);
+        Object[] c = checked.get(kit + "|" + forMod + "|" + s);
+        return c == null ? null : (String) c[3];
+    }
+
+    private String check(String kit, String player, String forMod, Size size) {
+        String key = kit + "|" + forMod + (size == null ? "" : "|" + size);
+        Object[] c = checked.get(key);
         if (c != null && System.currentTimeMillis() - (Long) c[1] < 30_000) return (String) c[0];
         String why = null;
         Integer zone = null;
+        String answered = null;
         try {
             Object api = get.invoke(null);
             if (api == null) return null;
@@ -186,9 +228,15 @@ final class Rewards implements questgenerator.run.Game.Gifts {
             } else {
                 return null;
             }
+            request = sized(request, size);
             Method m = api.getClass().getMethod("check", forQuest.getReturnType());
             m.setAccessible(true);
             Object r = m.invoke(api, request);
+            try {
+                if (call(r, "size") instanceof String sz) answered = sz;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                // before Generous Operator 1.2: no size
+            }
             Object power = call(r, "power");
             if (power != null && call(power, "zone") instanceof Integer z) zone = z;
             if (!Boolean.TRUE.equals(call(r, "ok"))) {
@@ -201,7 +249,7 @@ final class Rewards implements questgenerator.run.Game.Gifts {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
-        checked.put(kit + "|" + forMod, new Object[] {why, System.currentTimeMillis(), zone});
+        checked.put(key, new Object[] {why, System.currentTimeMillis(), zone, answered});
         return why;
     }
 
@@ -224,8 +272,18 @@ final class Rewards implements questgenerator.run.Game.Gifts {
         start(() -> intoContainer.invoke(null, kits, world, x, y, z, reason, forMod, null), done);
     }
 
+    @Override
+    public void fill(List<String> kits, String world, int x, int y, int z, String reason, String forMod, Size size, Consumer<String> done) {
+        if (intoContainer == null) {
+            done.accept("Generous Operator can't fill containers");
+            return;
+        }
+        start(() -> sized(intoContainer.invoke(null, kits, world, x, y, z, reason, forMod, null), size), done);
+    }
+
     /** Gives a lost quest item again ({@code reissue}). */
-    void reissue(String kit, String player, String reason, String forMod, Consumer<String> done) {
+    @Override
+    public void reissue(String kit, String player, String reason, String forMod, Consumer<String> done) {
         start(() -> reissue.invoke(null, kit, player, reason, forMod), done);
     }
 

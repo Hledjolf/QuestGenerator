@@ -129,6 +129,18 @@ final class Ctx {
         return s;
     }
 
+    /** Which way a placed block faces: a compass name, up or down, or the game's rotation index from 0 to 63. Kept as text. */
+    String facing(String key) {
+        if (missing(key, false)) return null;
+        Object v = raw(key);
+        if (v instanceof Long n && n >= 0 && n <= 63) return (String) put(key, String.valueOf(n));
+        if (v instanceof String s && FACINGS.contains(s)) return (String) put(key, s);
+        invalid(key, "\"" + key + "\" is north, east, south, west, up or down, or a rotation index from 0 to 63; found " + describe(v));
+        return null;
+    }
+
+    static final java.util.List<String> FACINGS = java.util.List.of("north", "east", "south", "west", "up", "down");
+
     /** One of the choices; {@code fallback} when left out (null fallback: required). */
     String choice(String key, String fallback, String... choices) {
         if (missing(key, fallback == null)) return (String) put(key, fallback);
@@ -148,6 +160,20 @@ final class Ctx {
         if (v instanceof Long n && n >= min && Math.abs(n) <= Names.MAX_WHOLE) return (Long) put(key, n);
         invalid(key, "\"" + key + "\" is a whole number" + (min > Long.MIN_VALUE ? ", " + min + " or more" : "") + "; found " + describe(v));
         return fallback;
+    }
+
+    /** A number from {@code min} to {@code max}, whole or not. */
+    Double number(String key, Double fallback, double min, double max) {
+        if (missing(key, false)) return (Double) put(key, fallback);
+        Object v = raw(key);
+        double d = v instanceof Long n ? n : v instanceof Double x ? x : Double.NaN;
+        if (d >= min && d <= max) return (Double) put(key, d);
+        invalid(key, "\"" + key + "\" is a number from " + plain(min) + " to " + plain(max) + "; found " + describe(v));
+        return fallback;
+    }
+
+    private static String plain(double d) {
+        return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
     }
 
     Boolean bool(String key, Boolean fallback) {

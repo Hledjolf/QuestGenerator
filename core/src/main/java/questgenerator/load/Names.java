@@ -43,6 +43,40 @@ public final class Names {
         return slash < 0 ? ownMod : contentId.substring(0, slash);
     }
 
+    /**
+     * The ids nearest to one that isn't known, best first: those that hold it or are held by it, then those a few letters
+     * off. Local ids are compared, whatever the case.
+     */
+    public static java.util.List<String> nearest(String given, java.util.Collection<String> ids, int most) {
+        String g = localOf(given).toLowerCase(java.util.Locale.ROOT);
+        java.util.Map<String, Integer> score = new java.util.HashMap<>();
+        for (String id : ids) {
+            String l = localOf(id).toLowerCase(java.util.Locale.ROOT);
+            int off = distance(g, l);
+            if (g.length() >= 3 && (l.contains(g) || l.length() >= 3 && g.contains(l))) score.put(id, off - 1000);
+            else if (off <= Math.max(2, Math.min(g.length(), l.length()) / 3)) score.put(id, off);
+        }
+        java.util.List<String> out = new java.util.ArrayList<>(score.keySet());
+        out.sort(java.util.Comparator.<String>comparingInt(score::get).thenComparing(x -> x));
+        return out.size() > most ? java.util.List.copyOf(out.subList(0, most)) : out;
+    }
+
+    /** How many letters must be added, left out or changed to make one word the other. */
+    private static int distance(String a, String b) {
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int corner = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int up = row[j];
+                row[j] = Math.min(Math.min(row[j], row[j - 1]) + 1, corner + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                corner = up;
+            }
+        }
+        return row[b.length()];
+    }
+
     /** The local part of a content id. */
     public static String localOf(String contentId) {
         int slash = contentId.indexOf('/');

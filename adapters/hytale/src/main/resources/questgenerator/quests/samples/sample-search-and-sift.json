@@ -1,0 +1,389 @@
+{
+  "format": "questgenerator.quests",
+  "format_version": "1.2",
+  "kind": "quest",
+  "id": "sample-search-and-sift",
+  "type": "side",
+  "title": "questgenerator.sample.15.title",
+  "summary": "questgenerator.sample.15.summary",
+  "showcase": {
+    "kind": "integration",
+    "with": [
+      "Hledjolf:CustomAffordances"
+    ],
+    "order": 1,
+    "plan": "questgenerator-cleanup-20261213"
+  },
+  "zone": 1,
+  "band": "errand",
+  "scope": {
+    "progress": "personal"
+  },
+  "availability": {
+    "start": "offer",
+    "repeat": "always"
+  },
+  "engines": [
+    "rewards",
+    "affordances",
+    "deck_events",
+    "loot"
+  ],
+  "things": {
+    "barrel": {
+      "kind": "block"
+    },
+    "stone": {
+      "kind": "block"
+    },
+    "bone": {
+      "kind": "item"
+    }
+  },
+  "aliases": {
+    "spot": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        5,
+        0,
+        0
+      ]
+    },
+    "spot2": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        5,
+        0,
+        3
+      ]
+    },
+    "pieces": {
+      "kind": "area",
+      "shape": "sphere",
+      "centre": "spot",
+      "radius": 1
+    },
+    "spot3": {
+      "kind": "location",
+      "anchor": "player",
+      "offset": [
+        5,
+        0,
+        -3
+      ]
+    },
+    "yard": {
+      "kind": "area",
+      "shape": "sphere",
+      "centre": "spot",
+      "radius": 5
+    }
+  },
+  "setup": [
+    {
+      "do": "place_block",
+      "block": "barrel",
+      "at": "spot"
+    }
+  ],
+  "steps": [
+    {
+      "id": "search",
+      "journal": "questgenerator.sample.15.search",
+      "on_start": [
+        {
+          "do": "highlight",
+          "alias": "spot"
+        }
+      ],
+      "objectives": [
+        {
+          "type": "perform",
+          "verb": "search",
+          "hold_seconds": 2,
+          "at": "spot",
+          "block": "barrel",
+          "if_destroyed": "restore",
+          "if_lost": "fail",
+          "on_each": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.15.found"
+            }
+          ],
+          "show": "questgenerator.sample.15.search.show",
+          "hint": "questgenerator.sample.15.search.hint"
+        },
+        {
+          "type": "event",
+          "event": "customaffordances.completed",
+          "match": {
+            "target": {
+              "alias": "spot"
+            },
+            "verb": "search"
+          },
+          "show": "questgenerator.sample.15.heard.show",
+          "hint": "questgenerator.sample.15.heard.hint"
+        }
+      ]
+    },
+    {
+      "id": "empty",
+      "journal": "questgenerator.sample.15.empty",
+      "requires": {
+        "type": "step",
+        "step": "search",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "place_block",
+          "block": "barrel",
+          "at": "spot2"
+        },
+        {
+          "do": "highlight",
+          "alias": "spot2"
+        }
+      ],
+      "objectives": [
+        {
+          "type": "event",
+          "event": "customaffordances.completed",
+          "match": {
+            "target": {
+              "alias": "spot2"
+            },
+            "verb": "search"
+          },
+          "show": "questgenerator.sample.15.empty.show",
+          "hint": "questgenerator.sample.15.empty.hint"
+        }
+      ]
+    },
+    {
+      "id": "again",
+      "journal": "questgenerator.sample.15.again",
+      "requires": {
+        "type": "step",
+        "step": "empty",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "highlight",
+          "alias": "spot2"
+        }
+      ],
+      "objectives": [
+        {
+          "type": "perform",
+          "verb": "search",
+          "hold_seconds": 2,
+          "at": "spot2",
+          "block": "barrel",
+          "if_destroyed": "restore",
+          "if_lost": "fail",
+          "on_each": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.15.again.found"
+            }
+          ],
+          "show": "questgenerator.sample.15.again.show",
+          "hint": "questgenerator.sample.15.again.hint"
+        }
+      ]
+    },
+    {
+      "id": "any",
+      "journal": "questgenerator.sample.15.any",
+      "requires": {
+        "type": "step",
+        "step": "again",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "place_block",
+          "block": "barrel",
+          "at": "spot3"
+        }
+      ],
+      "objectives": [
+        {
+          "type": "perform",
+          "verb": "search",
+          "hold_seconds": 2,
+          "area": "yard",
+          "block": "barrel",
+          "on_each": [
+            {
+              "do": "message",
+              "line": "questgenerator.sample.15.any.found"
+            }
+          ],
+          "show": "questgenerator.sample.15.any.show",
+          "hint": "questgenerator.sample.15.any.hint"
+        }
+      ]
+    },
+    {
+      "id": "break",
+      "journal": "questgenerator.sample.15.break",
+      "requires": {
+        "type": "step",
+        "step": "any",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "place_block",
+          "block": "barrel",
+          "at": "spot"
+        },
+        {
+          "do": "highlight",
+          "alias": "spot"
+        }
+      ],
+      "objectives": [
+        {
+          "type": "perform",
+          "verb": "search",
+          "hold_seconds": 2,
+          "at": "spot",
+          "block": "barrel",
+          "if_destroyed": "spill",
+          "if_lost": "complete",
+          "on_each": [
+            {
+              "do": "spawn_items",
+              "id": "spilled",
+              "thing": "bone",
+              "count": 1,
+              "in": "pieces",
+              "placement": "ground",
+              "protect": "owner"
+            },
+            {
+              "do": "message",
+              "line": "questgenerator.sample.15.break.found"
+            }
+          ],
+          "show": "questgenerator.sample.15.break.show",
+          "hint": "questgenerator.sample.15.break.hint"
+        }
+      ]
+    },
+    {
+      "id": "sift",
+      "journal": "questgenerator.sample.15.sift",
+      "requires": {
+        "type": "step",
+        "step": "break",
+        "is": "complete"
+      },
+      "drops": [
+        {
+          "from": {
+            "blocks": "stone"
+          },
+          "item": "bone",
+          "count": [
+            1,
+            1
+          ],
+          "chance": 0.5
+        }
+      ],
+      "objectives": [
+        {
+          "type": "collect",
+          "thing": "bone",
+          "count": 3,
+          "show": "questgenerator.sample.15.sift.show",
+          "hint": "questgenerator.sample.15.sift.hint"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "terminal": "complete",
+      "requires": {
+        "type": "step",
+        "step": "sift",
+        "is": "complete"
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.15.done"
+        }
+      ],
+      "rewards": [
+        {
+          "kit": "sample-reward",
+          "to": "all",
+          "reason": "questgenerator.sample.15.reward"
+        }
+      ]
+    },
+    {
+      "id": "gone",
+      "terminal": "failed",
+      "requires": {
+        "type": "any",
+        "of": [
+          {
+            "type": "step",
+            "step": "search",
+            "is": "failed"
+          },
+          {
+            "type": "step",
+            "step": "again",
+            "is": "failed"
+          }
+        ]
+      },
+      "on_start": [
+        {
+          "do": "message",
+          "line": "questgenerator.sample.15.gone"
+        }
+      ]
+    }
+  ],
+  "bindings": {
+    "hytale": {
+      "things": {
+        "barrel": {
+          "block": "Furniture_Ancient_Barrel"
+        },
+        "stone": {
+          "match": [
+            {
+              "block": "Rock_Stone"
+            },
+            {
+              "block": "Rock_Stone_Cobble"
+            },
+            {
+              "block": "Rock_Stone_Mossy"
+            },
+            {
+              "block": "Rock_Stone_Cobble_Mossy"
+            }
+          ]
+        },
+        "bone": {
+          "item": "Ingredient_Bone_Fragment"
+        }
+      }
+    }
+  }
+}

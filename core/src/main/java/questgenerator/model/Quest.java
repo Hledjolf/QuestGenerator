@@ -15,12 +15,13 @@ import java.util.Set;
  * @param bindings inline bindings by game name (section 2)
  * @param showcase its mod's showcase quest (3.8), or null
  * @param retired  loaded and readable, never offered or started again (3.9)
+ * @param restart  whether a player may start a running run over
  */
 public record Quest(String mod, String file, String id, String type, String title, String summary, boolean silent,
         String banners, Modes modes, long zone, String band, Scope scope, Availability availability, Set<String> engines,
         Map<String, Thing> things, Map<String, QuestItem> items, Map<String, Fact> facts, Map<String, Node> aliases,
         List<Node> setup, List<Node> cleanup, List<Step> steps, List<String> exports, Duration timeLimit,
-        Map<String, Binding> bindings, Showcase showcase, boolean retired) {
+        Map<String, Binding> bindings, Showcase showcase, boolean retired, boolean restart) {
 
     /** The read-only instance fact holding the chosen mode (3.7). */
     public static final String MODE_FACT = "mode";
@@ -72,10 +73,15 @@ public record Quest(String mod, String file, String id, String type, String titl
      * @param version the version whose features it shows, with {@code whats_new}; else null
      * @param order   its place among the mod's showcase quests of the same kind, lowest first
      * @param with    the partner mods, with {@code integration}: while one isn't installed, the quest can't start
+     * @param plan    the id of the playtest plan that mirrors it, or null
      */
-    public record Showcase(String kind, String version, long order, List<String> with) {
+    public record Showcase(String kind, String version, long order, List<String> with, String plan) {
+        public Showcase(String kind, String version, long order, List<String> with) {
+            this(kind, version, order, with, null);
+        }
+
         public Showcase(String kind, String version, long order) {
-            this(kind, version, order, List.of());
+            this(kind, version, order, List.of(), null);
         }
 
         public static final String FIRST = "first";

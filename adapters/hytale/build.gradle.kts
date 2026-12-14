@@ -6,9 +6,9 @@
 val hytaleServerJar = (findProperty("hytaleServerJar") as String?)
     ?: "${System.getenv("APPDATA")}/Hytale/install/release/package/game/latest/Server/HytaleServer.jar"
 // CommandDeck 1.4 (the shared condition library, and the event bus, which 1.3 doesn't have: only EventBus names it,
-// and the manifest still takes 1.3.0): its 1.4.0 release.
+// which the manifest requires since 1.1.0): its 1.4.1 release, for the loot rules.
 val commandDeckJar = (findProperty("commandDeckJar") as String?)
-    ?: rootProject.file("../CommandDeck/release/1.4.0/CommandDeck-1.4.0.jar").path
+    ?: rootProject.file("../CommandDeck/release/1.4.1/CommandDeck-1.4.1.jar").path
 // BuffEffects 1.0.1 (boons, boons.md; its light fix and short-hex colours): its API is compiled against, never bundled; it's an optional dependency, and
 // every reference to it is in one class (Boons) that's touched only once BuffEffects is loaded (its api-java.md).
 val buffEffectsJar = (findProperty("buffEffectsJar") as String?)
@@ -60,3 +60,14 @@ tasks.named<Jar>("jar") {
 // The Guide and First Steps, handed over to HytaleTutorial: the adapter's tests still play them,
 // as HytaleTutorial's mod, so the hand-over bundle keeps working with this QuestGenerator.
 the<SourceSetContainer>()["test"].resources.srcDir(rootProject.file("handover/hytaletutorial/resources"))
+
+// docs/commands.json, the command list for ModUpdateAutomater's Commands tab, from the same list /quest help prints
+// (CommandList). Run on its own, or by the tool "commands" in tools/mua-tools.json; not part of build, so a build
+// leaves the tree as it found it.
+tasks.register<JavaExec>("commandsList") {
+    description = "Writes docs/commands.json from the /quest forms in CommandList."
+    classpath = project.the<SourceSetContainer>()["main"].runtimeClasspath
+    javaLauncher.set(project.the<JavaToolchainService>().launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+    mainClass.set("questgenerator.hytale.CommandList")
+    args(project.version.toString(), rootProject.file("docs/commands.json").path)
+}

@@ -32,7 +32,7 @@ import com.hypixel.hytale.server.core.modules.entity.item.ItemComponent;
 import com.hypixel.hytale.server.core.modules.projectile.event.ProjectileLaunchEvent;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -93,7 +93,7 @@ final class Signals {
     /** What an entity is, for matching a thing: an NPC's role, or null. */
     static String roleOf(Store<EntityStore> store, Ref<EntityStore> ref) {
         if (ref == null || !ref.isValid()) return null;
-        NPCEntity n = store.getComponent(ref, NPCEntity.getComponentType());
+        NPCComponent n = store.getComponent(ref, NPCComponent.getComponentType());
         return n == null ? null : n.getRoleName();
     }
 
@@ -162,6 +162,16 @@ final class Signals {
         abstract Event event(Store<EntityStore> store, Ref<EntityStore> ref, String player, E e);
     }
 
+    /**
+     * An event about a block. A block in one of its states (a chest someone has opened) is another block type to the
+     * game: the event is about the block itself, and carries the state's own id too, for a quest that names one.
+     */
+    private static Event block(String type, String player, com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType b) {
+        String base = b.isState() ? b.getDefaultStateKey() : null;
+        Event e = Event.of(type, player).withId(base == null ? b.getId() : base);
+        return base == null ? e : e.named(b.getId());
+    }
+
     static final class Break extends OnPlayer<BreakBlockEvent> {
         Break(QuestGeneratorPlugin p) {
             super(p, BreakBlockEvent.class);
@@ -170,7 +180,7 @@ final class Signals {
         @Override
         Event event(Store<EntityStore> store, Ref<EntityStore> ref, String player, BreakBlockEvent e) {
             if (e.isCancelled() || e.getBlockType() == null) return null;
-            return Event.of("break", player).withId(e.getBlockType().getId()).at(pos(e.getTargetBlock()));
+            return block("break", player, e.getBlockType()).at(pos(e.getTargetBlock()));
         }
     }
 
@@ -201,7 +211,7 @@ final class Signals {
                 d.touched(e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
                 d.opened(player, w == null ? null : w.getName(), e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
             }
-            return Event.of("use", player).withId(e.getBlockType().getId()).at(pos(e.getTargetBlock()));
+            return block("use", player, e.getBlockType()).at(pos(e.getTargetBlock()));
         }
     }
 

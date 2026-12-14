@@ -96,6 +96,8 @@ public final class PackCheck {
     public static final String OTHER_MOD = "other_mod";
     public static final String CONDITION = "condition";
     public static final String REWARD_SIZE = "reward_size";
+    /** A condition CommandDeck answers that doesn't fit its rules: it could never be true. */
+    public static final String CONDITION_SCHEMA = "condition_schema";
 
     /**
      * @param others  the other mods at hand, whose kits, quests and texts resolve
@@ -103,7 +105,12 @@ public final class PackCheck {
      * @param private_ words no showcase quest's text may hold in a release (whole words, any case)
      */
     public static Result check(Pack pack, List<Pack> others, boolean release, List<String> private_) {
-        return new Run(pack, others).go(release, private_);
+        return check(pack, others, release, private_, null);
+    }
+
+    /** @param rules CommandDeck's check of a condition, or null when CommandDeck isn't at hand */
+    public static Result check(Pack pack, List<Pack> others, boolean release, List<String> private_, SharedConditions.Rules rules) {
+        return new Run(pack, others, rules).go(release, private_);
     }
 
     /**
@@ -111,13 +118,17 @@ public final class PackCheck {
      * them applied.
      */
     public static Result checkOverrides(Pack pack, Map<String, String> overrides, List<Pack> others) {
+        return checkOverrides(pack, overrides, others, null);
+    }
+
+    public static Result checkOverrides(Pack pack, Map<String, String> overrides, List<Pack> others, SharedConditions.Rules rules) {
         Overrides.Result r = Overrides.apply(pack.mod(), pack.version(), pack.files(), overrides);
         List<Line> lines = new ArrayList<>();
         for (String l : r.lines()) {
             if (l.contains(" refused: ")) lines.add(new Line(Level.ERROR, BAD_OVERRIDE, "", "", "", l));
         }
         for (String c : r.checks()) lines.add(new Line(Level.WARNING, BAD_OVERRIDE, "", "", "", c));
-        Result merged = check(new Pack(pack.mod(), pack.version(), r.files(), pack.words(), pack.kits()), others, false, List.of());
+        Result merged = check(new Pack(pack.mod(), pack.version(), r.files(), pack.words(), pack.kits()), others, false, List.of(), rules);
         lines.addAll(merged.lines());
         return new Result(merged.quests(), merged.showcase(), merged.templates(), lines);
     }
@@ -130,8 +141,11 @@ public final class PackCheck {
         /** What's been said already, so one missing mod isn't a line per place that names it. */
         private final Set<String> said = new HashSet<>();
 
-        Run(Pack pack, List<Pack> others) {
+        private final SharedConditions.Rules rules;
+
+        Run(Pack pack, List<Pack> others, SharedConditions.Rules rules) {
             this.pack = pack;
+            this.rules = rules;
             for (Pack p : others) mods.put(p.mod().toLowerCase(Locale.ROOT), p);
             mods.put(pack.mod().toLowerCase(Locale.ROOT), pack);
         }
@@ -169,6 +183,7 @@ public final class PackCheck {
                 showcase.add(q.fullId());
                 if (release) releaseRules(q, private_);
             }
+            sharedConditions(c);
             return new Result(c.questIds(), showcase, templates, lines);
         }
 
@@ -241,9 +256,15 @@ public final class PackCheck {
                     }
                     case "start_quest" -> quest(q, a.text("quest"), a.pointer());
                     case "apply_effect", "remove_effect" -> effect(a.text("effect"));
+                    case "command" -> unchecked(OTHER_MOD, "the command " + a.text("line") + ": what it does is known only in game");
                     case "run_macro" -> unchecked(OTHER_MOD, "the macro " + a.text("macro") + ": CommandDeck's, checked in game");
                     default -> { }
                 }
+            }
+            for (Node o : Walk.objectives(q)) {
+                String type = "event".equals(o.type()) ? o.text("event") : null;
+                if (type != null && !type.startsWith("questgenerator.")) unchecked(OTHER_MOD, "the event " + type + ": its mod registers it while the server runs");
+                if ("perform".equals(o.type()) && o.text("rule") != null) unchecked(OTHER_MOD, "the rule " + o.text("rule") + ": CustomAffordances knows it in game");
             }
             for (Node a : q.aliases().values()) {
                 String place = a.text("place");
@@ -293,6 +314,22 @@ public final class PackCheck {
             if (!mods.containsKey(mod.toLowerCase(Locale.ROOT))) unchecked(OTHER_MOD, what + ": " + mod + " isn't here (give its jar too, to check it)");
         }
 
+        /** Conditions CommandDeck answers, against its own rules: an error, since one that doesn't fit is never true. */
+        private void sharedConditions(ModContent c) {
+            boolean any = false;
+            for (Quest q : c.quests().values()) {
+                for (Condition k : Walk.conditions(q)) any |= SharedConditions.asksCommandDeck(k.type());
+            }
+            if (!any) return;
+            if (rules == null) {
+                unchecked(CONDITION, "the fields of the conditions CommandDeck answers: give CommandDeck's jar (1.4.1 or later) with --with to check them");
+                return;
+            }
+            for (SharedConditions.Finding f : SharedConditions.check(c.quests().values(), rules)) {
+                add(Level.ERROR, CONDITION_SCHEMA, f.quest().file(), f.quest().id(), f.pointer(), f.message() + ": CommandDeck can't answer it, so the condition is never true");
+            }
+        }
+
         // ---- a release's showcase quests ------------------------------------------------------------------------
 
         private void releaseRules(Quest q, List<String> private_) {
@@ -305,8 +342,11 @@ public final class PackCheck {
                     case "swap_role" -> {
                         if (Boolean.FALSE.equals(a.fields().get("restore"))) lasting(q, a.pointer(), "swap_role with \"restore\": false leaves the NPC changed");
                     }
+                    case "command" -> {
+                        if (a.text("undo") == null) lasting(q, a.pointer(), "what the command leaves behind can't be checked: give it an \"undo\"");
+                    }
                     case "run_macro" -> lasting(q, a.pointer(), "what a macro leaves behind can't be checked");
-                    case "spawn_items", "spawn_npcs" -> {
+                    case "spawn_items" -> { // spawned NPCs go at cleanup by themselves; spawned items don't
                         String group = a.text("id");
                         if (group == null || !removed.contains(group)) {
                             lasting(q, a.pointer(), "nothing removes the spawn group \"" + group + "\": add { \"do\": \"despawn\", \"spawns\": [\"" + group + "\"] } to \"cleanup\"");

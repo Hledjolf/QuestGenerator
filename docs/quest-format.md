@@ -1,12 +1,12 @@
 ---
 contract: questgenerator.quests
-version: 1.1
+version: 1.2
 status: stable
 provider: QuestGenerator
 compatibility: minor-adds
 ---
 
-# The quest format (`questgenerator.quests` 1.1)
+# The quest format (`questgenerator.quests` 1.2)
 
 The format of quest files for QuestGenerator, a Hytale mod. **This file is the format:** what a file may say and what it means. The JSON Schema `quest-format.schema.json`, beside it, checks the shape.
 
@@ -20,6 +20,18 @@ The format of quest files for QuestGenerator, a Hytale mod. **This file is the f
 **1.0 is draft 0.1 as it stood at the freeze,** with three things that the 1.0.0 engine can't do moved to section 13: the `affect` and `offer` objectives (no game event raises them yet) and `describe`'s `onto: note`. Files that say `"format_version": "0.1"` are read as 1.0 (1.1).
 
 **1.1 (QuestGenerator 1.0.1) adds** the `cast` objective and the `spells` engine (SpellCrafter), and settles points where 1.0's text and the 1.0.0 reader differed; nothing a 1.0 file says changes meaning. It also adds the quest fields `showcase` (3.8) and `retired` (3.9), and the condition `near` (11.2). A quest that uses any of these says `"format_version": "1.1"`.
+
+**1.2 (QuestGenerator 1.1) adds** what quests need to work with other mods:
+- **the `perform` objective** (7.2.1): a verb on a block, through CustomAffordances' bindings, with the engine `affordances`;
+- **the `event` objective** (7.2.2): another mod's report on CommandDeck's bus, with the engine `deck_events`;
+- **`drops` on a step** (7.5): items that drop only for players on that step, through CommandDeck's loot rules, with the engine `loot`;
+- **the `command` action**, with its `undo` (8), and `run_macro` carried out;
+- **an alias in a condition** (11.3), and **an alias's `otherwise`** (6.2), with `filled`'s `by` (11.2);
+- **`place_block`'s `facing`** (8);
+- **the quest field `restart`** (3, 3.10) and **the showcase's `plan`** (3.8);
+- the codes that go with them in section 12.
+
+A quest that uses any of these says `"format_version": "1.2"`. Nothing reserved in section 13 is taken.
 
 ## 1. Rules for every file
 
@@ -42,7 +54,7 @@ A content mod ships its quests as JSON files under **`questgenerator/`** in its 
 - **Files are found by a loader behind one interface** (`QuestSource`). In 1.0.0 it's QuestGenerator's own, following the shared loader's rules (qualified ids, `based_on`, errors with file and pointer). When CommandDeck's shared loader (`commanddeck.loader`) exists, QuestGenerator registers this format with it instead, and only the side that calls the interface changes. File names and folders don't matter; ids do.
 - **A file with another `format`** is ignored. A `format_version` with a newer **major** than the reader's is refused, naming the file. A newer **minor** loads, and any field the reader doesn't know is refused as `unknown_field` (so a quest never half-runs on an older engine).
 - **Every whole number this format gives for a count, distance, radius, size or weight is 1 or more**, unless its row says otherwise (`invalid`).
-- **`format_version` is `"1.0"`** for files that use nothing from 1.1, and `"1.1"` for files that use `cast` or `spells`. **`"0.1"`** (the draft that became 1.0, unchanged in everything it shares with 1.0) is read as 1.0, so files written during the draft keep loading; change them at your next release, at leisure.
+- **`format_version` is `"1.0"`** for files that use nothing from 1.1, `"1.1"` for files that use `cast`, `spells`, `near`, `showcase` or `retired`, and `"1.2"` for files that use anything 1.2 added (the list at the top). The reader doesn't yet check that a file using a 1.2 field says 1.2; an older QuestGenerator refuses the unknown field anyway (`unknown_field`). **`"0.1"`** (the draft that became 1.0, unchanged in everything it shares with 1.0) is read as 1.0, so files written during the draft keep loading; change them at your next release, at leisure.
 - **Text the player reads is never in these files.** It's translation keys (1.6).
 
 ### 1.2 Ids
@@ -114,7 +126,7 @@ The quest file holds the quest's **shape**: steps, facts, roles and the **things
 | `band` | `errand`, `standard`, `hard`, `boss` | yes, unless `silent` with no rewards | The difficulty band |
 | `scope` | object (3.1) | yes | Who owns the progress and the setup |
 | `availability` | object (3.2) | yes | When and how it starts |
-| `engines` | list of `rewards`, `effects`, `spells` | no | Engines this quest can't run without (3.3) |
+| `engines` | list of `rewards`, `effects`, `spells`, `affordances` (1.2), `deck_events` (1.2), `loot` (1.2) | no | Engines this quest can't run without (3.3) |
 | `things` | object (3.4) | no | The items and NPCs it names, bound per game |
 | `items` | object (3.5) | no | Quest items: things it hands out and later needs |
 | `facts` | object (5) | no | Declared variables |
@@ -127,6 +139,7 @@ The quest file holds the quest's **shape**: steps, facts, roles and the **things
 | `bindings` | object: game name → binding body (4) | no | Inline bindings, for a one-game quest |
 | `showcase` (1.1) | object (3.8) | no | Marks the mod's showcase quest: its tour of itself, "What's new in <version>", or what it does together with other mods |
 | `retired` (1.1) | true, false | no (false) | Retired (3.9): loaded, never offered; running instances finish |
+| `restart` (1.2) | true, false | no (true) | Whether a player may **Start over** a run of this quest that's running (3.10) |
 
 ### 3.1 `scope`
 
@@ -185,10 +198,14 @@ An operator can always start a quest by hand (`/quest start`), whatever `start` 
 
 - `effects`: BuffEffects.
 - `spells` (1.1): SpellCrafter. Needed by `cast`.
+- `affordances` (1.2): CustomAffordances, with its capabilities `bind`, `audience`, `inline_rules` and `listen`. Needed by `perform` (7.2.1). Without it: dormant, "Needs CustomAffordances". A `perform` over an `area` also needs the capability `within_area`, and one on a block with its own Use needs `bind_native_use` (7.2.1); without the capability: dormant, "Needs a newer CustomAffordances".
+- `deck_events` (1.2): CommandDeck's events library. Needed by `event` (7.2.2).
+- `loot` (1.2): CommandDeck's loot rules (`commanddeck.loot` 1.0). Needed by `drops` (7.5).
+- **A quest that uses `cast`, `perform`, `event` or `drops` without listing its engine is refused** (`invalid`).
 - (`rewards`, for Generous Operator, is still accepted and ignored: QuestGenerator itself requires Generous Operator, so every quest may give.)
 - **A quest that lists an engine that isn't installed is dormant**, with one load-log line naming it.
 - **A quest that uses effects without listing `effects`** runs without them when BuffEffects is missing: they do nothing. The validator warns (`engine_not_listed`).
-- QuestGenerator itself requires CommandDeck and Generous Operator (which brings Mod Settings Manager); BuffEffects and Hal's Mapper are optional.
+- QuestGenerator itself requires CommandDeck and Generous Operator (which brings Mod Settings Manager); BuffEffects and Hal's Mapper are optional. **QuestGenerator 1.1 requires CommandDeck 1.4.1 or later**, so `deck_events` and `loot` are always there in practice; they're listed so a quest says what it leans on.
 
 ### 3.4 `things`
 
@@ -286,12 +303,14 @@ A **showcase quest** walks a player through one mod's features, one step per fea
 | `version` | the mod's version (`1.1.0`) | with `whats_new` | The version whose features it shows |
 | `with` | list of mod ids, at least one, not the quest's own | with `integration` | The partner mods. While one isn't installed, the quest is loaded and checked, shown greyed with "Needs <mod>", and can't be started (not even by `/quest start`) |
 | `order` | whole number | no (0) | Order among the mod's showcase quests of the same `kind`, lowest first; then by title |
+| `plan` (1.2) | a PlaytestGamified plan id | no | The playtest plan that mirrors this quest. Shown with it in the Non-Op Playtests tab |
 
 - **`availability.start` must be `offer` or `command`** (`invalid` otherwise), and so must each entry's.
 - **Listed in the Quest Log's Showcase tab,** grouped by mod, never in Offered. An `integration` quest is listed under its own mod and under each installed partner, naming the others ("with KnowItAll").
 - **A step for a later partner** is guarded with `requires` and the `installed` condition (11.2). Put such steps on a side path, so the quest still ends without them.
 - **Off by default.** The server's "Showcase quests" setting, with a per-mod override, decides whether a mod's showcase quests are listed. While they're off, they're loaded and checked but not offered. An operator can still start one with `/quest start`, and a running instance finishes.
 - **Rewards are sized as zone 1, errand band,** whatever `zone` and `band` say. Above that, the warning `excessive` names the showcase.
+- **A showcase quest leaves nothing behind** (1.2). The checker's `--release` refuses, in a showcase quest (`showcase_lasting`): a `command` without an `undo`; `run_macro`; `swap_role` with `restore: false`; an `npc` alias with `fill: spawn` and `despawn: false`; and a `spawn_items` group that nothing despawns. An NPC spawn group needs no `despawn` of its own: cleanup removes what's left of it (8). Spawned items stay in the world unless the quest despawns them.
 
 ### 3.9 `retired` (1.1)
 
@@ -302,6 +321,15 @@ A **showcase quest** walks a player through one mod's features, one step per fea
 - a finished instance stays in the player's Completed tab.
 
 Use it for an old "What's new" quest, or any quest a mod no longer wants offered. Deleting a shipped quest's file instead loses its saved progress.
+
+### 3.10 Runs and `restart` (1.2)
+
+How QuestGenerator 1.1 treats a quest started again:
+- **A player never has two live runs of one quest,** whichever way it's started: the Quest Log, a giver, `/quest start`, a chain's `start_quest`, or `auto`. A `shared` quest has one live run for the server. A repeat (daily, `always`, serial) starts only after the last run has ended.
+- **Runs are numbered** per player and quest ("Errand, run 3"): in the Quest Log, in `quests.log` and in the events (`run`). The Quest Log shows the current run's lines only.
+- **Starting a quest that's running:** the Quest Log's button reads Continue; a giver says so, with Start over as a choice; `/quest start` refuses, naming the run; a chain's `start_quest` is **queued** until the run ends, and saved across restarts.
+- **Start over** (a button on the run in the Quest Log, and a choice at its giver; only for the player who started the run, and never for a shared, silent or retired quest, or a constructor test) stops the run, with its cleanup and its quest items taken back, and starts the next run. Earlier quests in a chain, and the facts and exports they recorded, stay as they are.
+- **`"restart": false`** takes Start over away, for a run whose start can't be repeated (a one-off world event).
 
 ## 4. Bindings (`kind: binding`)
 
@@ -376,9 +404,10 @@ Keyed by alias name. Every alias has a `kind`:
 | `prefab` | list of prefab kinds | | With `anchor: prefab`: the nearest prefab of one of those kinds, from Hal's Mapper's prefab finder |
 | `near` | alias name | the quest's starting player | With `site`, `prefab` or `nearest`: search outward from this alias |
 | `movable` | true, false | true | **An operator may move it** for this server (with a move command that puts it where the operator stands; the command isn't in QuestGenerator 1.0.0, so for now the field only marks the alias as movable). The move is a server override, kept across restarts and updates |
-| `nearest` | object | | With `anchor: nearest`: the nearest thing one of Hal's Mapper's finders can find: `{ "kind": "ore" \| "block" \| "fluid" \| "mob" \| "spawner", ... }`, the rest passed unchanged to its `findNearest` (the copper vein, the nearest water, the nearest spawner) |
-| `exclude` | list of `location` alias names, and/or `reached`: true | none | With `prefab` or `nearest`: skip results within 16 blocks of those aliases, or (`reached`) of places this player has reached: `"reached": true` or `"instance"`, in this instance (the default); `"today"`, in any of this quest's instances begun this in-game day (: "the nearest village not yet sung at today"); `"ever"`, in any of its instances (the last 64, saved, cleared by `/quest reset`). QuestGenerator asks Hal's Mapper for several results and takes the first that isn't excluded |
+| `nearest` | object | | With `anchor: nearest`: the nearest thing one of Hal's Mapper's finders can find: `{ "kind": "ore" \| "block" \| "fluid" \| "mob" \| "spawner", ... }`, the rest passed unchanged to its `findNearest` (the copper vein, the nearest water, the nearest spawner). With `kind: block`, the key `what` takes a game id, an id prefix ending at an underscore, or a list of either, and **the alias is the block itself**, since quests act on it; every other kind gives the open floor beside what was found (1.2). **`kind: spawner` needs a map provider that sees live spawners** (Hal's Mapper 1.0.2 or later); with an older one the quest is dormant, "needs Hal's Mapper 1.0.2 or later to find spawners", unless the alias is `optional` or has an `otherwise` |
+| `exclude` | list of `location` alias names, and/or `reached`: true | none | With `prefab` or `nearest`: skip results within 16 blocks of those aliases, or (`reached`) of places this player has reached: `"reached": true` or `"instance"`, in this instance (the default); `"today"`, in any of this quest's instances begun this in-game day ("the nearest village not yet sung at today"); `"ever"`, in any of its instances (the last 64, saved, cleared by `/quest reset`). QuestGenerator asks Hal's Mapper for several results and takes the first that isn't excluded |
 | `optional` | true, false | false | **Optional alias:** if it can't fill (Hal's Mapper missing, a capability it lacks, or nothing found), the quest isn't dormant and doesn't fail; the alias is simply unfilled, and steps read that with the `filled` condition (11.2) |
+| `otherwise` (1.2) | a `location` definition with `anchor` `world-spawn`, `player`, `alias` or `place` (and its `of`, `place`, `offset`) | none | **A fall-back:** used when the alias's own definition can't fill: the search found nothing, Hal's Mapper is missing, or 60 seconds passed. The alias then always fills, so the quest isn't dormant for want of Hal's Mapper. It can't be a search itself, and can't go with `optional` (`invalid`). It's refused on an alias that can't come back empty: only `site`, `prefab`, `nearest` and another mod's (qualified) `place` can. Its own `place` must be one of the quest's own places. Read which one filled with `filled`'s `by` (11.2) |
 
 **`site`, `prefab` and `nearest` need Hal's Mapper,** through its contract `halsmapper.places`. The `site` query's keys are that contract's (`kind`: `caveEntrance`, `chamber`, `deadEnd`, `junction`, `room`, `ravine`; `radius`, `depth`, `contains`, `dry`, `reachable`, `limit`...), QuestGenerator passes it through unread, and Hal's Mapper refuses unknown keys. `prefab` kinds are prefab folder prefixes (`Npc/Kweebec`, `Mineshaft`). `nearest` uses Hal's Mapper's finders through `findNearest`. Unless the alias is `optional`, a quest is **dormant** while Hal's Mapper is missing or can't yet answer what it asks (its `capabilities()`: `caveEntrance` and prefabs from Hal's Mapper 1.0, the other site kinds from 1.1). The alias fills when the step that needs it starts, and keeps both the position and Hal's Mapper's site reference, passing both back when it asks for words. If nothing is found, the alias fails to fill, handled like any alias failure (6.1, `refill`).
 
@@ -386,6 +415,16 @@ Keyed by alias name. Every alias has a `kind`:
 **Two keys QuestGenerator reads itself,** in a `site` query and in a route's `query` (6.4). It resolves them before passing the query on, so Hal's Mapper never sees them as written:
 - **`by_mode`:** `{ "<mode>": { <keys> } }`. For an instance started in that mode (3.7), those keys are merged over the query's own, replacing any of the same name. `{ "minDistance": 48, "by_mode": { "medium": { "minDistance": 80 } } }` searches from 80 blocks out on Medium.
 - **`away_from_spawn`:** whole blocks, at most 256. Answers closer than that to world spawn are left out, as if Hal's Mapper hadn't found them (a treasure chest is never on the spawn cave's doorstep). QuestGenerator passes it to Hal's Mapper as its `awayFrom` exclusion; it applies only in the world that holds the spawn point.
+
+**An alias with a fall-back** (1.2):
+
+```json
+"skull": { "kind": "location", "anchor": "nearest",
+  "nearest": { "kind": "block", "what": ["Deco_Bone_Skulls"], "radius": 64 },
+  "otherwise": { "anchor": "player", "offset": [4, 0, 0] } }
+```
+
+A `place_block` with `"if": { "type": "filled", "alias": "skull", "by": "otherwise" }` then puts a stand-in there, and cleanup puts the old block back.
 
 ### 6.3 `area`
 
@@ -445,6 +484,7 @@ A step is a node of the quest graph. Steps are listed in any order; the graph co
 | `journal` | text key | none | Written to the player's quest history when the step becomes active |
 | `repeatable` | true, false | false | May be part of a cycle; becomes active again each time `requires` turns true |
 | `replaces` | list of step ids | none | Old ids of this step (1.2) |
+| `drops` (1.2) | list (7.5) | none | Items that drop only for players on this step |
 
 **Step states:** `inactive`, `active`, `complete`, `failed`. A step completes when its objectives are met (`need`), or its choices are made (`pick`), or `completes_on` turns true, or its timer expires with `on_expire: complete`. It fails when `fails_if` turns true, or its timer expires with `on_expire: fail`. Completing and failing are final, unless `repeatable`.
 
@@ -475,7 +515,7 @@ Every objective has these, plus its type's fields:
 | `show` | text key | none | The objective line (`{count}`, `{target}`, `{time_left}`) |
 | (position line) | | | **An open objective with an `at` place** (a `use`, `reach`, `break` or `place` with `at`, or a route's next node) shows that place's **X, Y, Z and its distance** from the player under its line in the Quest Log, in every mode **but `hard`**. That's how a treasure's Medium gives its coordinates: a find step whose `at` is the chest, and nothing else pointing the way. A quest that wants no position line for an objective in other modes gives it no `at` |
 | `hint` | text key | none | Shown when the player asks what's needed (if hints are on, 1.6) |
-| `leaderboard` | whole | none | Shared quests: show the top n participants by `count_into` (: any objective, not only `find`) |
+| `leaderboard` | whole | none | Shared quests: show the top n participants by `count_into` (any objective, not only `find`) |
 | `on_each` | actions (8) | none | Run for each unit of progress, for the player who made it. In them, `this` names the spawn involved (an item picked up, an NPC used or killed) |
 
 | `type` | Fields | Met when |
@@ -491,7 +531,7 @@ Every objective has these, plus its type's fields:
 | `contribute` | `thing`; `to`: an `npc` alias; `into`: an `instance` fact; `min`: whole (default 1) | Shared quests: a participant handed over (by `turn_in` to `to`) at least `min`; every unit adds to `into` and to the participant's tally |
 | `wait` | `for`: duration, or `until`: condition | The time has passed since the step became active, or the condition is true |
 | `damage` | `target`: an `npc` alias, `spawns` (NPC spawn group ids), a `thing` (an `npc` thing), or `self`; `amount`: whole (default 1); `cause`: list of damage causes (optional) | The player dealt at least `amount` damage to each of `count` targets (a target counts once). Wound it without killing it |
-| `speak` | `phrase`: text key, or a list; `near`: an `npc` alias (optional); `within`: whole (default 8); `contains`: true or false (default false) | The player said the phrase in chat (within `within` of `near`, if given). Matched against the phrase in the player's language and in the content mod's default language, ignoring case, punctuation and spacing; the whole message, unless `contains`. The message still goes out as normal chat |
+| `speak` | `phrase`: text key, or a list; `near`: an `npc` alias (optional); `within`: whole (default 8); `contains`: true or false (default false) | The player said the phrase in chat (within `within` of `near`, if given). Matched against the phrase in the player's language and in the content mod's default language, ignoring case, punctuation and spacing; the whole message, unless `contains`. The message still goes out as normal chat; **from QuestGenerator 1.1, a line that matches a `speak` the player's run is waiting for isn't broadcast**: the player sees it echoed to themselves only |
 | `break` | `block`: a `block` thing; `at` + `within`, or `area` (optional); `by`: as `use` | The player broke `count` of the block (there, if given). Fell the trees, clear the rubble. Only blocks the player breaks count: a tree felled from its base counts **once** (its base), so "fell fifty trees" is fifty trees. Counting every trunk block that falls with it (`chain`) is reserved, after a probe of what the game reports when a tree falls |
 | `place` | `block`: a `block` thing; `at` + `within`, or `area` (optional); `as`: a `location` alias name (optional) | The player placed `count` of the block (there, if given). Set three torches, put down the workbench. With `as`, the alias is set to where the last one went ("within 8 blocks of the fire you lit") |
 | `die` | `cause`: list of damage causes (optional); `by`: an `npc` thing (optional) | The player died (of one of those causes, or killed by one of those NPCs), `count` times. The "learn from it" step; a ghost story's way in |
@@ -500,9 +540,77 @@ Every objective has these, plus its type's fields:
 | `leave` | `area`: an `area` alias | The player was inside the area while the step was active, and walked out. Standing outside when the step starts doesn't count (1.0.1) |
 | `shoot` | `holding`: a thing (the weapon, optional) | The player fired or threw `count` projectiles (holding the thing, if given). Target practice |
 | `cast` (1.1) | exactly one of `spell` (a spell id, or a list), `category` or `group` (SpellCrafter's ids); `vessel`: `scroll`, `potion` or `wand` (optional: any); `target`: an `npc` alias, `spawns` (spawn group ids), a `thing` (an `npc` thing) or `self` (optional: any or none); `at`: a `location` alias, with `within`: whole (default 8) (optional); `result`: `cast`, `fizzled` or `any` (default `cast`) | The player cast `count` matching spells, from SpellCrafter's cast listener. With `target`, a cast counts only if it affected that target; with `at`, only if the player stood within `within` of it. Needs `spells` in `engines` (a `cast` without it is refused, `invalid`); without SpellCrafter's casts the quest is dormant (3.3) |
+| `perform` (1.2) | `verb` or `rule`; `at` or `area`; and more (7.2.1) | The player used the bound verb on the block, `count` times. Through CustomAffordances; needs `affordances` |
+| `event` (1.2) | `event`: an event type; `match`; `credit` (7.2.2) | `count` matching events were raised on CommandDeck's bus. Needs `deck_events` |
 | `clear` | `at`: a `location` alias at a spawner (`anchor: nearest` with `kind: spawner`, or a place) | The camp there is cleared (1.0.1): with a participant within 24 blocks, **no creature of that spawner is present for 10 seconds running.** Killing its creatures faster than it brings new ones counts; so does arriving at a camp already empty and waiting out the 10 seconds. Hytale's camps fill up again after minutes, so "stops spawning for good" is never used. Destroying the spawner itself is reserved (13) |
 
 **Credit in shared quests:** each participant's progress is their own. A shared step completes for each participant as their objectives are met (`finish: each`), for everyone at once (`first`, `collective`), or when it closes (`top`). Under `top`, meeting the objectives only **qualifies** a participant (the hunt's `count: 1` is "found at least one egg"); the step completes for everyone through `completes_on` or its timer. Under `each`, a participant who meets them completes the step for themselves, and the step's rewards go to that participant.
+
+### 7.2.1 `perform` (1.2)
+
+A verb on a block for the step's players, through CustomAffordances' bindings.
+
+```json
+{ "type": "perform", "id": "search_desk",
+  "verb": "search", "hold_seconds": 2,
+  "at": "innkeepers_desk", "block": "desk",
+  "message": "lfn.q.ledger.found",
+  "if_destroyed": "restore", "if_lost": "fail",
+  "show": "lfn.q.ledger.search", "hint": "lfn.q.ledger.search.hint",
+  "on_each": [ { "do": "give", "item": "ledger" } ] }
+```
+
+| Field | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `verb` | one of CustomAffordances' base verb ids (`search`, `read`, `pray`...) | | **Exactly one of `verb` or `rule`.** QuestGenerator binds a rule of its own with this verb and nothing else, so it does nothing but complete; what happens next is the quest's (`on_each`, the step's actions) |
+| `hold_seconds` | 0 to 30 | the verb's own | With `verb`: how long the player holds the key |
+| `message` | text key | none | With `verb`: the line the player sees when it completes, a key in the quest's own lang file, like every other line (1.6). On Hytale the prompt on a block comes from the verb's id, so there's no `label` |
+| `alone` | true, false | false | With `verb` only (refused with `rule`). By default a bound verb **stacks** on the block's own rules: one press runs the quest's first, then the block's ordinary one. `alone` keeps the block's own from running too |
+| `rule` | a CustomAffordances rule id, full form, written with `"match": { "target": "bound" }` | | A rule another mod ships, with its own outcomes. Each completion counts, whatever its outcome |
+| `at` | a `location` alias | | **Exactly one of `at` or `area`.** The block at that position |
+| `area` | an `area` alias | | Any matching block within the area (CustomAffordances' capability `within_area`). Needs `block` or `family`. It names no block, so it has no loss reports and no sparkles: `if_destroyed`, `if_lost` and a `highlight` on the area are refused with it. Tries in a rule's rows count across every block in the area. The area is bound as a sphere: a sphere area as it is, a box or cylinder as the sphere that holds all of it, so a block just outside a corner may count |
+| `family` | a CustomAffordances family (`bookshelf`, `crate`...) | none | With `area` only. With `block` too, a block must be both; for either-or, write two `perform` objectives |
+| `block` | a `block` thing | none | With `at`: the binding holds only while the block there is still that type, and a type change is a loss. **Recommended with `restore`,** since the loss then says what to put back. With `area`: which blocks match |
+| `if_destroyed` | `restore`, `spill`, `rebind`, `protect` | `restore` | When the block is broken. **`restore`:** QuestGenerator puts the block back, with its facing, and binds again; a container's contents aren't restored. **`spill`:** breaking it counts as one unit for whoever broke it, if they're on the step. **`rebind`:** the `at` alias is filled again, as when the step started, and bound there; suits found places (`site`, `nearest`), since a `place` or `alias` anchor gives the same block back. **`protect`:** breaking it is refused (world-generated blocks only) |
+| `if_lost` | `fail`, `complete`, `skip` | `fail` | When the binding is lost and `if_destroyed` didn't recover it (the environment broke a `protect`ed block, `rebind` found nothing, the chunk was regenerated, or the binding was refused). **`fail`:** the step fails, with the reason as its failure line. **`complete`:** **the step waits for an operator.** Nothing is counted or given: the players see "The <block> is gone. Ask an operator to help you continue." (`questgenerator.perform.lost`), the Quest Log says so in place of the objective (`questgenerator.perform.waiting`), the wait is saved, and an operator carries the run on with `/quest step` or `/quest reissue`. **`skip`:** the objective is dropped, and the step needs only its others |
+| plus `count`, `show`, `hint`, `on_each`, `count_into`, `leaderboard` | | | As every objective (7.2). `count` is the number of completions |
+
+**How it runs:**
+- **When the step becomes active,** QuestGenerator binds once per instance. The audience is the instance's player, or a shared quest's participants, kept up to date as they join and leave.
+- **Progress:** a completion of our binding by a player in the audience is one unit for that player. Credit in a shared quest follows `finish` (7), as for `use`.
+- **When the step or the instance ends,** the binding is released. It's in the instance's ledger, so cleanup releases it even after a crash.
+- **After a restart,** QuestGenerator binds again for every running instance. Its own progress is the truth: counts already made are kept, though the new binding's own tries start fresh.
+- **Which blocks count:** a block a player placed after the quest began doesn't; player-built blocks from before it do (a library in another town). A block the quest placed itself, or had the player place (`as` on a `place` objective), always counts. A block the quest placed also gives its ordinary find to anyone who searches it. **With `area`, the age check is the binding's, not the block's:** if the quest placed any block inside the area, every block in it counts, whatever its age.
+- **Is the block still there?** QuestGenerator looks once a second; after two looks without it, it's lost to the environment, and `if_destroyed` applies. Before the first binding it waits up to 60 seconds for the block. `restore` never puts a block over one that's still there.
+- **Not a trigger:** `perform` can't start a quest (`invalid` in `triggers`).
+
+**On Hytale:**
+- **A hold works only on a block type CustomAffordances patches** (a desk, a statue, a tombstone).
+- **A block with its own Use** (a chest, door, coffin, bench or fire) takes a bound verb only with CustomAffordances' capability `bind_native_use` (CustomAffordances 1.1). A quest whose `perform` names such a block, or binds where its own `place_block` puts one, is dormant without it: "Needs a newer CustomAffordances". One found only once the quest runs (an `area` by `family`) is refused at binding, and that's a loss (`if_lost`), with the reason in `quests.log`.
+- **CustomAffordances 1.0 draws no sparkles.** A `perform` step's `hint` says where to look, or the step lights the block with `highlight` (8).
+
+**Checks:** `invalid` for both or neither of `verb` and `rule`; `hold_seconds`, `message` or `alone` with `rule`; both or neither of `at` and `area`; `area` with neither `block` nor `family`; `family` with `at`; `if_destroyed`, `if_lost` or a `highlight` on the area with `area`; no `affordances` in `engines`. `unknown_ref` for a `rule` that CustomAffordances, when installed, doesn't have as a bound rule (offline it's `unchecked`, unless the checker is given CustomAffordances' jar). The warning `no_fallback` when `if_lost` isn't written. An `optional` `at` alias that doesn't fill leaves the objective unmet, which the step's other paths must handle (`dead_end`).
+
+### 7.2.2 `event` (1.2)
+
+Completes on another mod's report, with no polling: Dramatis' `dramatis.onstage`, AnimatedDeco's `animateddeco.reaction_started`.
+
+```json
+{ "type": "event", "event": "animateddeco.reaction_started",
+  "match": { "position": { "alias": "skull" } }, "within": 2, "credit": "participants",
+  "show": "ad.q.skull.show", "hint": "ad.q.skull.hint" }
+```
+
+| Field | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `event` | an event type on CommandDeck's bus (`commanddeck.events` 1.0) | | Required |
+| `match` | object: payload field → value | none | Every listed field must equal its value. A value may be literal, `"{player}"` (the progressing player's UUID), `"{owner}"` (`operator/<player UUID>`, matched as a prefix), or `{ "alias": "<name>" }`, which matches the event's position (`world` with `x`, `y`, `z`, or `pos`) within `within` blocks |
+| `within` | whole (blocks) | 1 | Beside `match`, not inside it: how near an alias's place an event's position must be. Inside `match`, `within` would be a payload field to equal |
+| `credit` | `player`, `nearest`, `participants` | `player` | Who the unit counts for. `player`: the payload's `player` (or `actor`). `nearest`: the participant nearest the event's position, within 16 blocks. `participants`: everyone on the step. An event that names no player needs `nearest` or `participants` |
+
+- **Each matching event is one unit** (`count`).
+- **As a trigger,** its `credit` is `player`.
+- **The checker** knows QuestGenerator's own event types; others are `unchecked`.
 
 ### 7.3 Rewards
 
@@ -569,6 +677,34 @@ An **option:**
 - **The validator follows the tree:** `unreachable` and `dead_end` (section 12) are checked over every combination of choices, so a quest can't be stranded by a choice. Options no path can open, and choices that close branches without the player being told, are warnings (`foreclosed`, `silent_closure`).
 - **Fair play.** Closing a branch should be visible when it happens: a choice that closes others should have a `show` line or a dialogue line saying so. Being punished for having forgotten something is what the journal (and, later, the Quest Log's notices, section 13) are for.
 
+### 7.5 `drops` (1.2)
+
+Items that drop only for players on this step: bone dust from skeletons, a torn page from bookshelves. Through CommandDeck's loot rules.
+
+```json
+"drops": [
+  { "from": { "mobs": "skeleton" }, "item": "bone_dust", "count": [1, 2], "chance": 0.5 },
+  { "from": { "blocks": "bookshelf" }, "item": "torn_page", "chance": 0.2 } ]
+```
+
+| Field | Values | Default | Meaning |
+| --- | --- | --- | --- |
+| `from` | exactly one of `mobs` (an `npc` thing), `blocks` (a `block` thing), `lists` (drop list ids, game names) | | Required. Which drops it's added to |
+| `item` | an `item` thing (one item) | | Required |
+| `count` | `[min, max]`, whole, 1 to 64 | `[1, 1]` | |
+| `chance` | 0 to 1 | 1 | The chance of the addition on each drop |
+
+- **It drops only for a player whose own run has that step active.** Another player killing the same skeleton gets the game's drop alone. A shared quest answers for each participant.
+- **Loot bonuses never multiply it.**
+- **Counting is an objective's job:** a `collect` of the item, or `find`. The drop itself isn't progress.
+- **A drop with no player behind it gets nothing:** a tree that collapses, a chest filled when the world was made. So `from: blocks` covers blocks a player breaks, and containers aren't offered.
+- **CommandDeck's power check applies.** A game item within the zone's curve passes. A mod's own item has no power rating yet, so it's withheld until the operator lists it in CommandDeck's `LootApprovedItems` (or turns on `LootPowerOptIn`); QuestGenerator warns `drop_needs_approval` at start-up, naming the setting.
+- **How it's registered** (for operators reading CommandDeck's log): one loot rule per entry, `kind: add`, `unique: true`, owner `questgenerator/<quest full id>/<step id>`, name `drop<n>`, with `when` the condition `questgenerator.step` … `is: active` about the player who killed or broke. They're removed on `/quest reload` and at shutdown; a dormant quest registers none.
+
+**Checks:** `invalid` for `from` with none or more than one kind, an `item` that isn't one item, `count` out of range, or no `loot` in `engines`. Warnings `drop_needs_approval` (above) and `drop_unused` (no objective in this step or a later one counts the item).
+
+**Not in 1.2:** making an item that already drops do so only on the quest (`gate`: it would stop it dropping for everyone else; a content mod can register its own gate rule with CommandDeck); rewards rolled from a drop list (Generous Operator 1.2).
+
 ## 8. Actions
 
 Actions are what quests *do*. They appear in `setup`, `cleanup`, `on_start`, `on_complete`, `on_fail`, a spawn group's `on_pickup`, an option's `actions` (7.4), and dialogue outcomes. Each is an object with a `do` field naming the action. They run in list order. **Any action may have `if`,** a condition: when it isn't TRUE for the action's player (or the server, in shared quests), the action is skipped. `{ "do": "marker", "alias": "hunt.next", "if": { "type": "fact", "fact": "mode", "op": "eq", "value": "easy" } }`.
@@ -586,22 +722,23 @@ Actions are what quests *do*. They appear in `setup`, `cleanup`, `on_start`, `on
 | `take_items` | `thing` (an `item` or `items` thing); `from`: `inventory`, `worn`, `all` (default `all`); `count`: whole or `all` (default `all`); `into`: an `npc` alias, or `destroy` (default `destroy`) | `player` | Removes matching items from the player (worn items included with `worn`/`all`) and moves them into the NPC's inventory. **What doesn't fit is destroyed, and logged.** Every taken stack is logged with the player, the quest and where it went |
 | `apply_effect` | `effect`: effect id; `duration`: duration (optional, within the effect's bounds); `strength`: number (optional); `ends_with_quest`, `ends_with_step`: true or false (default false) | `player` | Applies a BuffEffects effect, with the quest instance and step as its source. With `ends_with_quest` or `ends_with_step`, it's removed when the instance or the step ends (a lantern for the tunnels). Refusals are logged, never fatal. Offline players get it at their next login |
 | `remove_effect` | `effect`: effect id, or `from_quest`: true (everything this quest applied) | `player` | Removes the quest's own applications only |
-| `cure_effects` | `tags`: list of BuffEffects cure tags, and/or `effects`: list of effect ids | `player` | Cures through BuffEffects' cure (any source's applications, as BuffEffects' rules allow a server caller), not only the quest's own (: Christmas Cheer cures `naughty`) |
+| `cure_effects` | `tags`: list of BuffEffects cure tags, and/or `effects`: list of effect ids | `player` | Cures through BuffEffects' cure (any source's applications, as BuffEffects' rules allow a server caller), not only the quest's own (Christmas Cheer cures `naughty`) |
 | `spawn_items` | `id`: spawn group id (required); `thing` (an `item` thing); `count` (1.5); `in`: an `area` alias; `placement`: `hidden-ground` or `ground` (default `hidden-ground`); `protect`: `none` or `owner` (default `none`; `owner` needs `setup: per-player`); `on_pickup`: actions | | Spawns items on the ground as item entities, as a mob drop would: kept from despawning, spaced so they don't merge, on valid ground. Each is recorded in the instance's ledger. `on_pickup` runs for the player who picks one up |
 | `spawn_npcs` | `id`: spawn group id (required); `thing` (an `npc` thing); `count` (1.5); `at`: an alias (default the quest's first `location` alias); `within`: whole (default 8); `unharmable`: true or false (default false); `stay_in`: an `area` alias (optional); `wander`: whole (default 0) | | Spawns a group of NPCs, recorded in the ledger and removed at cleanup. With `stay_in`, an NPC that's been outside the area for 10 s is put back inside it at a random valid spot. How they behave (flee, follow, wander) is their role's, the content mod's |
 | `despawn` | `spawns`: list of spawn group ids (items or NPCs), `alias`: an `npc` alias, or `this` (in `on_each` or an option's `actions`): true | | Removes the quest's own spawns that are left (ledger entries only) |
 | `start_quest` | `quest`: quest id, this mod's or another's (fully qualified); `mode`: mode id (optional) | `player` | Starts another quest for the player (or, if shared, starts it). Another mod's quest that isn't installed or available does nothing (logged); guard the choice with `quest` … `is: available` so it isn't offered |
-| `run_macro` | `macro`: CommandDeck macro or preset id; `as`: `console` or `player` (default `console`) | | Runs it through CommandDeck's integration API, logged there |
+| `run_macro` | `macro`: CommandDeck macro or preset id; `as`: `console` or `player` (default `console`) | | Runs it through CommandDeck's integration API, logged there. Carried out from QuestGenerator 1.1 (1.0.x loaded and skipped it, `not_built`) |
+| `command` (1.2) | `line`: a command; `undo`: a command (optional); `as`: `console` or `player` (default `console`) | | Runs `line` through CommandDeck, logged there. Placeholders: `{player}` (name), `{player_uuid}`, `{alias:<name>}` (`x y z`), `{alias:<name>.world}`, `{instance}`. Run as the console, a command that acts on a place usually needs its world: `... at {alias:skull} in {alias:skull.world}`. **`undo`** runs at the instance's cleanup, however it ends; it's in the ledger, so a crash doesn't lose it. The way to ask another mod to act (Dramatis to stage a scene) |
 | `marker` | `alias`; `style`: `exact` or `vague` (default `vague`); `radius`: whole (for `vague`, default 32); `until`: `step_end` or `quest_end` (default `step_end`) | `player` | A map marker on the alias. **Sparing:** the server setting `QuestMarkers` (default on) turns all of them off. Drawn by Hal's Mapper's marker book when it's installed, otherwise by the game's own objective markers |
 | `end_quest` | `as`: `complete` or `failed` | | Ends the instance at once, as if that terminal state were reached (cleanup runs) |
 | `choose` | `option`: `"<step>/<option>"` | `player` | Chooses the option, if its step is active and the option open; otherwise does nothing (logged). How a dialogue answer picks an option |
 | `close` | `options`: list of `"<step>/<option>"` | | Closes those options for good, as `closes` does (a timer ran out, the hunters got there first) |
 | `swap_role` | `alias`: an `npc` alias; `to`: an `npc` thing (a single role); `restore`: true or false (default true) | | Replaces the NPC with one of the other role, in the same place, facing the same way, with the same share of health and the same name; the alias now names the new one. The friendly variant of a hostile mob (the truce), or the reverse. With `restore`, an NPC the quest didn't spawn is swapped back at cleanup. Logged in the ledger |
 | `describe` | `alias`: a `location` alias; `style`: `detailed`, `terse` or `riddle` (default `riddle`); `route`: true or false (default false); `into`: a `text` fact (optional) | `player` | Tells the player about the place in words, from Hal's Mapper's describers (`halsmapper.places` §6): the place itself, or (with `route`) how to get there from where they stand. A style this install can't do yet falls back to `detailed`, then `terse`; with none, or without Hal's Mapper, nothing is said (logged). With `into`, the words are **kept** in the fact instead of said (for the player's language at that moment), to be put on a note (`give` with `data`) or shown later. |
-| `place_block` | `block`: a `block` thing (one block id), or `mark_for`: a `location` alias (Hal's Mapper picks a block that doesn't belong there, `suggestMark`, when its installed version offers it), with `block` as the fallback when it has no answer; `at`: a `location` alias; `bury`: true or false (default false); `fill`: a kit id (containers only); `as`: a `location` alias name to record where it went | | Places a block. **`mark_for`** puts the mark in the air block just above `at`'s floor, standing on it (over a buried chest, that's the floor block that covers it); without Hal's Mapper and with no fallback `block`, nothing is placed (logged). **`bury`**: one block below the floor at `at`, with the floor block put back over it as its own kind, so nothing shows. **`fill`** (1.0.0, with Generous Operator 1.1.0's `intoContainer`; detected at run time): the container is filled from the kit by Generous Operator (its power check and log apply), so the player opens a chest **with the treasure in it**. **`fill` carries its own fallback**: if the chest wasn't filled (Generous Operator lacks the call, refused it, or the fill was still pending), **the first player to open that chest gets the kit** through Generous Operator, once, as the treasure; a pending fill is then cancelled. So the quest gives the kit **only on `fill`**, never also as the find step's `rewards`: one quest file works with or without the call, and the treasure never comes twice. The opening is QuestGenerator's own record of the placed block (any `use` of it), not an objective. Whoever takes the items has them: in a shared quest, it's loot. **Cleanup takes the contents with the block:** an untouched filled chest is emptied, then put back to what was there, so nothing spills into the world. The step still completes for the player who opened it. The ledger records what was there; **cleanup restores it only if the placed block is untouched** (an opened, emptied or broken chest is left as the players made it). Not for building: one block per action |
+| `place_block` | `block`: a `block` thing (one block id), or `mark_for`: a `location` alias (Hal's Mapper picks a block that doesn't belong there, `suggestMark`, when its installed version offers it), with `block` as the fallback when it has no answer; `at`: a `location` alias; `bury`: true or false (default false); `fill`: a kit id (containers only); `as`: a `location` alias name to record where it went | | Places a block. **`mark_for`** puts the mark in the air block just above `at`'s floor, standing on it (over a buried chest, that's the floor block that covers it); without Hal's Mapper and with no fallback `block`, nothing is placed (logged). **`bury`**: one block below the floor at `at`, with the floor block put back over it as its own kind, so nothing shows. **`fill`** (1.0.0, with Generous Operator 1.1.0's `intoContainer`; detected at run time): the container is filled from the kit by Generous Operator (its power check and log apply), so the player opens a chest **with the treasure in it**. **`fill` carries its own fallback**: if the chest wasn't filled (Generous Operator lacks the call, refused it, or the fill was still pending), **the first player to open that chest gets the kit** through Generous Operator, once, as the treasure; a pending fill is then cancelled. So the quest gives the kit **only on `fill`**, never also as the find step's `rewards`: one quest file works with or without the call, and the treasure never comes twice. The opening is QuestGenerator's own record of the placed block (any `use` of it), not an objective. Whoever takes the items has them: in a shared quest, it's loot. **Cleanup takes the contents with the block:** an untouched filled chest is emptied, then put back to what was there, so nothing spills into the world. The step still completes for the player who opened it. The ledger records what was there; **cleanup restores it only if the placed block is untouched** (an opened, emptied or broken chest is left as the players made it). Not for building: one block per action. **`facing`** (1.2): `north`, `east`, `south`, `west`, `up` or `down`, the way **the block's front** faces. A block placed unturned (rotation 0) faces south (+z), so `north` turns its front north. Or Hytale's own rotation number, 0 to 63: yaw + 4 × pitch + 16 × roll, each in quarter turns, so 0 faces south and `north` is 2. Default: the block's own. A facing the block can't take is ignored: it's placed its own way, with a line in `quests.log`. A standing coffin stands |
 | `highlight` | `alias`: a `location` alias (or `<route>.next`); `effect`: a particle effect id (default: a white beam, the game's `Lore_Note_Glow`, at the block's centre); `until`: `step_end` or `quest_end` (default `step_end`) | `player` | A glow at the place, **seen only by the action's players**, refreshed every 2 s while they're within 48 blocks. With `<route>.next`, it moves on as nodes are reached |
 | `hytale.set_game_flag` | `flag`: name; `level`: whole (default 1), or `raise`: whole | | Sets one of Hytale's server-wide game flags, which items, interactions and NPC roles can test with no code. **A flag is on or off: write `flag` alone, and it goes from 0 to 1.** `level` and `raise` are kept for flags Hytale itself gives levels: `level` sets that level, and `raise` makes it at least that level, never lower, so two players finishing the same quest don't raise it twice. Neither adds up: a counter is a different thing (13). Hytale only (elsewhere it's skipped and logged). Carried out from 1.0.1 |
-| `hytale.change_reputation` | `group`: reputation group id; `by`: whole (may be negative) | `player` | Changes the player's standing with a Hytale reputation group. Hytale only. Probe 14 |
+| `hytale.change_reputation` | `group`: reputation group id; `by`: whole (may be negative) | `player` | Changes the player's standing with a Hytale reputation group. Hytale only |
 
 Every action that touches the world or a player is logged in `quests.log` with the quest, the instance, the step and the player.
 
@@ -665,7 +802,7 @@ A dialogue answer can choose a quest's option with the `choose` action (7.4), so
 
 **The format is CommandDeck's shared one** (`commanddeck.conditions`): an object with a `type` and its fields; `all`, `any` and `not` combine them; every condition answers TRUE, FALSE or UNKNOWN. **Every shared type works here** (`item_count`, `in_area`, `distance`, `time_of_day`, `wearing`, `wielding`, `near_entity` and the rest), and so do namespaced types other mods register (`buffeffects.has_effect`).
 
-**Free from the game**: QuestGenerator uses CommandDeck's shared condition types (CommandDeck's published conditions format), and **requires CommandDeck 1.3.0** (conditions 1.1), which defines everything QuestGenerator asked for:
+**Free from the game**: QuestGenerator uses CommandDeck's shared condition types (CommandDeck's published conditions format), and **requires CommandDeck 1.3.0** (conditions 1.1; **QuestGenerator 1.1 requires 1.4.1**), which defines everything QuestGenerator asked for:
 - **Places:** `zone` is Hytale's environment, and takes `tag[]`: `{ "type": "zone", "tag": ["core:cave"] }` is "underground", `core:dungeon` a dungeon. There is no separate `environment` type.
 - **The player's state:** `game_mode` (`mode[]`, game ids like `hytale:Adventure`), `movement` (`state[]`: `sprinting`, `gliding`, `swimming`, `crouching`, `in_air`, `on_ground`), `out_of_combat` (`for`), `alive`, `is_player`, `has_permission`, `light_level` (sky, block or either, as a percent of the brightest).
 - **The server:** `players_online`.
@@ -673,6 +810,12 @@ A dialogue answer can choose a quest's option with the `choose` action (7.4), so
 - **Subjects can be any entity,** not only players (11.1). Player-only types answer UNKNOWN for anything else.
 
 **Rain, holding, the moon**: "in the rain" is the shared `weather` type (`category: ["core:rain"]`); "while holding" is `wielding` or `item_count`, and "while holding it for 20 seconds" wraps either in `held`; night is `is_night`. The moon is `hytale.moon_phase` (above).
+
+**CommandDeck's `block` condition** (is this block there, in this state?) may be written by its plain name, `block`, without a namespace (1.2). With an alias for its place (11.3) it tests a quest's own block: `{ "type": "block", "at": { "alias": "coffin" }, "state": ["hytale:Open"] }` in a `wait` `until`.
+
+**How often conditions are looked at:** `completes_on`, `held` and `wait` `until` are checked on every event that touches the instance, and at least once a second while the player is online. A state that lasts a few seconds is caught; for anything shorter, use the `event` objective (7.2.2).
+
+**Checked before the server sees them:** every condition CommandDeck answers is run through CommandDeck's own `validate`, in the checker (`condition_schema`, an error) and at start-up (a warning: "CommandDeck can't answer it, so the condition is never true").
 
 **`hint` on a condition:** in quest and dialogue files, any condition may carry `hint`, a text key: what the journal says when that condition is what's blocking ("Needs: the Bunny's trust"). It's QuestGenerator's addition to the shared format, read only here. A `requires` whose blockers all have hints never warns `invisible_blocker`.
 
@@ -691,16 +834,24 @@ A condition's `subject` may be an `npc` or `player` alias ("the bear is below ha
 | `installed` | `mod`: a mod id | That mod is loaded on this server ("if Hal's Mapper is here") |
 | `export` | `quest`: quest id; `fact`: an exported fact; `op`; `value` | Another quest's exported fact compares as given |
 | `occasion` | `occasion`: occasion id; `is`: `active`, `ended` | The occasion is active today, as the registered occasion source answers (`Also` included); `ended`: the occurrence that started this instance has ended. UNKNOWN when no source is registered (Calendar & Seasons missing) |
-| `spawns_left` | `spawns`: list of spawn group ids (items or NPCs); `op`; `value` | The number of those spawns still in the world compares as given (: "no eggs left" is `op: eq`, `value: 0`: no turkeys left) |
+| `spawns_left` | `spawns`: list of spawn group ids (items or NPCs); `op`; `value` | The number of those spawns still in the world compares as given ("no eggs left", "no turkeys left": `op: eq`, `value: 0`) |
 | `time_up` | none | The instance's `time_limit` (or `manual_time_limit`) has passed |
 | `timer_left` | `step`: step id; `op`; `value`: duration | The step's timer has that much left |
 | `objective` | `objective`: objective id; `op`; `value` | That objective's progress for the subject compares as given |
 | `entered` | `entry`: entry id; `first`: true or false (optional) | The instance was entered that way (3.2); with `first: true`, that was the first way in |
 | `chosen` | `option`: `"<step>/<option>"`; `is`: `chosen`, `open`, `closed` | The option was chosen; is open now; or is closed (closed by a choice or `close`, or its step ended without it). With `choose_for: player`, for the subject |
-| `filled` | `alias` | The alias has filled. FALSE for an `optional` alias that couldn't, so a quest can take another road ("reach the deep chamber" if Hal's Mapper found one, "go underground" if not). The validator checks both roads |
+| `filled` | `alias`; `by`: `first` or `otherwise` (1.2, optional) | The alias has filled (with `by`, by its own definition or by its `otherwise`, 6.2; `by` on an alias without `otherwise` is `invalid`). FALSE for an `optional` alias that couldn't, so a quest can take another road ("reach the deep chamber" if Hal's Mapper found one, "go underground" if not). The validator checks both roads |
 | `held` | `of`: a condition; `for`: duration | `of` has been TRUE, without a break, for at least `for` ("stand together near the host for 20 seconds"; "keep the lantern lit until dawn"). UNKNOWN breaks the run |
 
 **What QuestGenerator does with UNKNOWN:** a `requires` that's UNKNOWN doesn't activate the step; a `completes_on` or `fails_if` that's UNKNOWN does nothing. The journal shows "can't check yet" for an active step whose conditions are UNKNOWN.
+
+### 11.3 A place in a condition (1.2)
+
+**In any condition a quest writes, `{ "alias": "<name>" }` stands for that alias's place.** QuestGenerator replaces it before CommandDeck sees the condition:
+- **As the `subject`,** the condition is asked with that place as its `{here}`. AnimatedDeco's conditions answer about their subject's place: `{ "type": "animateddeco.reacting", "subject": { "alias": "skull" } }`.
+- **In any other field,** it becomes the place in CommandDeck's block position form, `[x, y, z]`, with `world` added only for a place outside the default world.
+- **An unfilled alias makes the condition UNKNOWN.**
+- **"Here" is any place an alias can hold.** Today that's a position. Once Proscenium names places and sites, an alias filled from one works the same way, and in a field other than `subject` the site is passed as itself, not as x, y, z (reserved, 13).
 
 ## 12. Loading and validating
 
@@ -729,13 +880,17 @@ A condition's `subject` may be an `npc` or `player` alias ("the bear is below ha
 | `engine_not_listed` | Uses effects without listing the engine |
 | `excessive` | A reward or quest-item kit Generous Operator's power check would refuse as `excessive` (above the power curve, with no operator opt-in), or that QuestGenerator rates above the quest's budget: the quest is OP |
 | `takes_items` | Uses `take_items` with `into: destroy`, or `take_items` on worn items: shown so operators know |
-| `excessive_boon` | A boon reward or `apply_effect` rated above +1 step by BuffEffects, or lasting over an hour |
+| `excessive_boon` | A boon reward or `apply_effect` rated above +1 step by BuffEffects, or lasting over an hour. **Not yet written by QuestGenerator 1.1:** defined, not emitted |
 | `foreclosed` | An option that every path closes before it can open: it can never be chosen |
-| `not_built` (1.0.1) | An action this QuestGenerator loads but doesn't carry out yet (in 1.0.1: `run_macro`, `hytale.change_reputation`). The quest loads and the action is skipped; this says so once at load |
+| `not_built` (1.0.1) | An action this QuestGenerator loads but doesn't carry out yet (in 1.0.1: `run_macro`, `hytale.change_reputation`; QuestGenerator 1.1 carries out `run_macro`). The quest loads and the action is skipped; this says so once at load |
 | `retired_reference` (1.1) | A `start_quest` action or a giver's `offers` naming a retired quest: it never starts |
+| `no_fallback` (1.2) | A `perform` without `if_lost`: the author is asked to choose |
+| `drop_needs_approval` (1.2) | A `drops` item that's a mod's own, withheld by CommandDeck's power check until the operator approves it (7.5). Written at start-up, since only the game knows whose item it is |
+| `drop_unused` (1.2) | A `drops` item no objective in this step or a later one counts |
+| `condition_schema` (1.2) | A condition CommandDeck can't answer as written (a field of the wrong type, or one its type doesn't have). An error in the checker; at start-up, a warning |
 | `silent_closure` | An option that closes others, with no `show` line and no dialogue answer naming it: the player can't see the branch closing |
 
-**Dormant** (loaded, listed, never offered; one log line): a listed engine isn't installed; no binding for this game; a reference into a mod that isn't installed (that part is skipped; the quest is dormant only if a step, alias or reward can't work without it).
+**Dormant** (loaded, listed, never offered; one log line): a listed engine isn't installed, or lacks a capability the quest needs (1.2: `within_area`, `bind_native_use`, live spawners; the Quest Log names the mod: "Needs a newer CustomAffordances"); no binding for this game; a reference into a mod that isn't installed (that part is skipped; the quest is dormant only if a step, alias or reward can't work without it).
 
 **Server overrides** replace or disable a quest, giver or dialogue by full id, with `based_on`. Alias moves (6.2) are overrides too.
 
@@ -751,7 +906,8 @@ Taken now, defined later. A 1.0 reader refuses each by name, as `invalid` with t
 - **Objectives:** `heal` (healing by any means, not only effects), pending a probe. (The condition names reserved here earlier are all defined by CommandDeck 1.3.0.)
 - **For the targets**: fields `frame` (on quests and steps: patron, stated and true motive, the giver's reliability, register), `while` (on objectives: a condition at the moment of progress), `reframes` (on steps); scope `progress: group`; the condition `seen_by` (an NPC noticed the player; needs a perception probe); the action `combine` (an epic's transfer ritual).
 - **`clear` with `destroy: true`:** destroying the spawner itself, rather than outpacing it.
-- **Counters:** a server-wide or per-player number a quest adds to and conditions compare. The action `count`.
+- **Counters:** a server-wide or per-player number a quest adds to and conditions compare. Name reserved: the action `count`. The condition to compare one is CommandDeck's shared `counter` type, which already exists there; QuestGenerator's counters will feed it.
+- **Sites in conditions:** once Proscenium names places and sites, an alias filled from one passes the site itself to a condition (11.3).
 - **Fields:** `costume` (worn-set scoring), alias kinds `settlement` and `item`, `player` alias `who: occasion` (the birthday player), message `except` (everyone but one player), giver `markers` (markers on moving NPCs), `opt_in` on players.
 
 These come from quests being planned: holiday quests (the objectives, actions and fields) and longer epics (notices and named NPCs). `swap_role` (section 8) already covers the truce's role variant; `truce` is kept for the rest of it.

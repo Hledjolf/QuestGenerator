@@ -34,6 +34,31 @@ public interface Host {
         return Tri.UNKNOWN;
     }
 
+    /** A shared or namespaced condition asked about a place ({@code here}) as well. */
+    default Tri condition(Condition c, String subject, Pos here) {
+        return condition(c, subject);
+    }
+
+    /** Where an alias is now, with its world; null when it isn't filled or the host can't tell. */
+    default Pos aliasPlace(Instance in, String alias) {
+        return null;
+    }
+
+    /** The name of the world players start in, which positions are in when they don't say. */
+    default String homeWorld() {
+        return "default";
+    }
+
+    /** A search for an alias gave up: fills it from its {@code otherwise}, or begins to. False when that can't be done. */
+    default boolean otherwise(Instance in, String alias) {
+        return false;
+    }
+
+    /** Whether a trigger's event on the server's event bus starts the quest (1.2, {@code event}). */
+    default boolean busEvent(Node on, Event e) {
+        return BusEvents.starts(on, e);
+    }
+
     /**
      * How many nodes a filled route alias has (6.4), so each can be reached and shown on its own ({@code <route>.0}
      * is the first, for {@link #near} and {@link #position}); 0 when it isn't known yet.
@@ -72,6 +97,11 @@ public interface Host {
      * or null when the host can't make one. Used by {@code as} on a {@code place} objective.
      */
     default String placeOf(String player, double[] pos) {
+        return null;
+    }
+
+    /** Where a player is now, as alias position text ({@link Pos#text}); null when they're offline or it can't be told. */
+    default String placeOf(String player) {
         return null;
     }
 
@@ -121,6 +151,11 @@ public interface Host {
         return java.util.Set.of("rewards", "effects");
     }
 
+    /** Whether the Quest Log has the playtests tab ({@code playtest_tab}); by default, no. */
+    default boolean playtests() {
+        return false;
+    }
+
     /** Whether an operator has this quest switched on; by default, yes. */
     default boolean questOn(Quest q) {
         return true;
@@ -128,6 +163,26 @@ public interface Host {
 
     /** A journal line for a player's quest history (a step's or option's {@code journal}). */
     default void journal(Instance in, String player, String textKey) {}
+
+    /** The quest items a player has lost and could have again ({@code reobtain: reissue}). */
+    default List<Director.Lost> lost(Instance in, String player) {
+        return List.of();
+    }
+
+    /** Whether a block has its own Use here (a chest, door, coffin, bench or fire), which a bound verb can't share yet. */
+    default boolean ownUse(String block) {
+        return false;
+    }
+
+    /** Gives a lost quest item again; what to tell the player. */
+    default String giveLost(Instance in, String player, String item) {
+        return giveLost(in, player, item, true);
+    }
+
+    /** As {@link #giveLost(Instance, String, String)}; {@code look}: whether it may look for the item first (an operator's doesn't). */
+    default String giveLost(Instance in, String player, String item, boolean look) {
+        return "";
+    }
 
     /** Whether an optional alias could be filled (Hal's Mapper found it); by default, if it has been. */
     default boolean filled(Instance in, String alias) {

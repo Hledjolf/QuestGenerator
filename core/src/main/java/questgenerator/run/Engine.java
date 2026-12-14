@@ -42,8 +42,17 @@ public final class Engine {
     private final Talks talks;
     /** When each quest last ended, by full id and player ("" for shared): for cooldowns and repeats. */
     private final Map<String, Map<String, Long>> endedAt = new HashMap<>();
+    /** How many runs of each quest each owner has begun, by full id and owner ("" for shared): the next one's number. */
+    private final Map<String, Map<String, Long>> runs = new HashMap<>();
+
+    /** A quest another quest started while its player was already on it: it starts when that run ends. */
+    private record Queued(String quest, String player, String mode) {}
+
+    private final List<Queued> queued = new ArrayList<>();
     /** The NPC a quest is being started from (a giver's), while it starts: its {@code fill: giver} aliases. */
     String startingGiver;
+    /** The run being started over, while the next one starts: what it paid out isn't paid again. */
+    Instance startingFrom;
 
     public Engine(Host host, String game, long seed) {
         this.host = host;
@@ -155,6 +164,18 @@ public final class Engine {
 
     Host host() {
         return host;
+    }
+
+    /** The quest items of a run a player has lost and could have again, by their name in the quest. */
+    public List<String> lostItems(Instance in, String player) {
+        List<String> out = new ArrayList<>();
+        for (Director.Lost l : host.lost(in, player)) out.add(l.item());
+        return out;
+    }
+
+    /** An operator's {@code /quest reissue}: the item again, without looking for it first. What came of it, in words. */
+    public String reissue(Instance in, String player, String item) {
+        return host.giveLost(in, player, item, false);
     }
 
         String game() {
@@ -279,6 +300,11 @@ public final class Engine {
         instanceDays.put(in.id, host.gameNow() / 86400);
         in.definition = hashes.get(fullId);
         in.test = test;
+        if (startingFrom != null && startingFrom.quest.fullId().equals(fullId)) {
+            in.paidBefore.addAll(startingFrom.paidBefore);
+            in.paidBefore.addAll(startingFrom.paid);
+        }
+        if (!test) in.run = runs.computeIfAbsent(fullId, k -> new HashMap<>()).merge(in.owner.key(), 1L, Long::sum);
         running.add(in);
         waiting.remove(fullId + "|" + player);
         if (q.isShared() && "all-online".equals(q.scope().join()) && !test) {
@@ -286,7 +312,7 @@ public final class Engine {
         }
         if (!test) history.computeIfAbsent(fullId, k -> new HashMap<>()).put(in.owner.key(), Instance.State.RUNNING);
         changed(in);
-        host.log(in, (test ? "test started" : "started") + (player == null ? "" : " for " + player) + (in.mode == null ? "" : ", mode " + in.mode)
+        host.log(in, (test ? "test started" : "started") + (player == null ? "" : " for " + player) + (in.run > 0 ? ", run " + in.run : "") + (in.mode == null ? "" : ", mode " + in.mode)
                 + ", seed " + Long.toHexString(seed));
         host.started(in);
         in.start(way);
@@ -315,9 +341,83 @@ public final class Engine {
         return null;
     }
 
+    // ---- chains (one quest starting another) ------------------------------------------------------------------
+
+    /** What a player is told when a quest another one starts is one they're on already. */
+    static final String QUEUED_LINE = "questgenerator.log.queued";
+
+    /**
+     * {@code start_quest} for one player. If they're already on that quest, no second copy starts: it's queued, saved,
+     * and starts when the run under way ends. A quest with several ways in records this one instead, as always.
+     */
+    void startNext(Instance from, Quest target, String player, String mode) {
+        Instance live = runningFor(target, player);
+        if (live == null || !target.availability().entries().isEmpty()) {
+            start(target.fullId(), player, false, mode, null);
+            return;
+        }
+        if (queued.stream().noneMatch(w -> w.quest().equals(target.fullId()) && w.player().equals(player))) {
+            queued.add(new Queued(target.fullId(), player, mode));
+            if (!target.silent()) host.journal(live, player, QUEUED_LINE);
+        }
+        host.log(from, "start_quest " + target.fullId() + ": " + player + " is already on it (#" + live.id + "), so it starts when that run ends");
+    }
+
+    /** Starts what was queued and is free now. One that can't start any more is dropped, with a line in the log. */
+    private void startQueued() {
+        for (Queued w : List.copyOf(queued)) {
+            Quest q = quests.get(w.quest());
+            // Not loaded now: it waits, as its runs do. Not here: it waits for them.
+            if (q == null || !host.online().contains(w.player()) || runningFor(q, w.player()) != null) continue;
+            queued.remove(w);
+            String why = q.retired() ? "retired" : !dormant(w.quest()).isEmpty() ? String.join(", ", dormant(w.quest())) : !host.questOn(q) ? "switched off"
+                    : "once".equals(repeatOf(q)) && state(w.quest(), w.player()) == Instance.State.COMPLETE ? "once only, and they've done it" : null;
+            if (why == null) {
+                try {
+                    start(w.quest(), w.player(), false, w.mode(), null);
+                    continue;
+                } catch (IllegalArgumentException e) {
+                    why = e.getMessage();
+                }
+            }
+            host.log(null, w.quest() + ": was queued for " + w.player() + ", and is dropped: " + why);
+        }
+    }
+
+    private static String repeatOf(Quest q) {
+        return q.availability().repeat() == null ? "once" : q.availability().repeat();
+    }
+
+    /**
+     * The quest that's in the way of starting this one: one it starts ({@code start_quest}), or one those start, that
+     * the player is on now. Null when there's none. A shared quest has one run for everyone, so it's never in the way.
+     */
+    public String chainBlocker(String fullId, String player) {
+        java.util.Set<String> seen = new java.util.HashSet<>(List.of(fullId));
+        java.util.ArrayDeque<String> next = new java.util.ArrayDeque<>(List.of(fullId));
+        while (!next.isEmpty()) {
+            Quest q = quests.get(next.poll());
+            if (q == null) continue;
+            for (questgenerator.model.Node a : questgenerator.model.Walk.actions(q)) {
+                if (!"start_quest".equals(a.type())) continue;
+                String to = a.text("quest");
+                String full = to.indexOf('/') < 0 ? q.mod() + "/" + to : to;
+                Quest target = quests.get(full);
+                if (target == null || !seen.add(full)) continue;
+                if (!target.isShared() && target.availability().entries().isEmpty() && runningFor(target, player) != null) return full;
+                next.add(full);
+            }
+        }
+        return null;
+    }
+
     /** Re-checks every instance (timers, conditions on time and the world), and starts what starts by itself. */
     public void tick() {
-        for (Instance in : List.copyOf(running)) in.update();
+        for (Instance in : List.copyOf(running)) {
+            in.noteItems();
+            in.update();
+        }
+        startQueued();
         for (String p : host.online()) autoStart(p);
         occasionDay();
         occasionStarts();
@@ -382,6 +482,16 @@ public final class Engine {
                 if (probe.entryEvent(en, e)) start(q.fullId(), e.player(), false, null, en.id());
             }
         }
+    }
+
+    /** Every quest loaded. */
+    java.util.Collection<Quest> loaded() {
+        return quests.values();
+    }
+
+    /** A quest's binding for this game, or null. */
+    Binding binding(String fullId) {
+        return bindings.get(fullId);
     }
 
     /** A player picked up an item entity (by hand or by walking over it). */
@@ -616,31 +726,77 @@ public final class Engine {
 
     /** Ends an instance by hand ({@code /quest stop}). */
     public void stop(Instance in, Instance.State as) {
+        if (as == Instance.State.FAILED && !in.test) {
+            for (String p : List.copyOf(in.participants())) Recover.takeBack(this, in, p);
+        }
         in.end(as);
     }
 
+    /** Ends every run of a player's own quests, each with its cleanup; which ({@code /quest stop all}). */
+    public List<String> stopAll(String player) {
+        List<String> out = new ArrayList<>();
+        queued.removeIf(w -> w.player().equals(player));
+        for (Instance in : List.copyOf(running)) {
+            if (in.test || in.quest.isShared() || in.quest.silent() || !player.equals(in.starter)) continue;
+            stop(in, Instance.State.FAILED);
+            out.add(in.quest.fullId());
+        }
+        return out;
+    }
+
+    /**
+     * Forgets every finished run of a player's own quests, as {@link #reset} does for one, and their part in finished
+     * shared quests (the server's own record of those stays); running ones carry on.
+     */
+    public List<String> resetAll(String player) {
+        List<String> out = new ArrayList<>();
+        for (Quest q : List.copyOf(quests.values())) {
+            if (q.isShared() && !q.silent() && runningFor(q, player) == null) {
+                Map<String, Instance.State> h = history.get(q.fullId());
+                Map<String, Long> at = endedAt.get(q.fullId());
+                if (at != null) at.remove(player);
+                if (h != null && h.remove(player) != null) out.add(q.fullId());
+                continue;
+            }
+            if (q.isShared() || q.silent() || runningFor(q, player) != null || state(q.fullId(), player) == null) continue;
+            if (reset(q.fullId(), player)) out.add(q.fullId());
+        }
+        return out;
+    }
+
     // ---- offering ---------------------------------------------------------------------------------------------
+
+    /** Why a quest can't start while one it leads to is running ({@link #chainBlocker}): a text key. */
+    static final String CHAIN = "questgenerator.talk.chain";
 
     /**
      * Why a personal quest can't be offered to a player now (a text key), or null when it can (section 9: its
      * {@code requires} holds, it isn't running for them, its repeat and cooldown allow it, and it's switched on).
      */
     public String unavailable(String fullId, String player) {
+        return unavailable(fullId, player, false);
+    }
+
+    /** @param again whether to test it once more: its switch, {@code repeat} and cooldown don't count (the playtests tab) */
+    String unavailable(String fullId, String player, boolean again) {
         Quest q = quests.get(fullId);
         if (q == null || q.isShared()) return "questgenerator.talk.not_offered";
         if (q.retired()) return "questgenerator.talk.retired";
         if (!dormant(fullId).isEmpty()) return "questgenerator.talk.dormant";
-        if (!host.questOn(q)) return "questgenerator.talk.switched_off";
+        if (!again && !host.questOn(q)) return "questgenerator.talk.switched_off";
         if (runningFor(q, player) != null) return "questgenerator.talk.running";
-        Instance.State st = state(fullId, player);
-        String repeat = q.availability().repeat() == null ? "once" : q.availability().repeat();
-        if (st != null && "once".equals(repeat)) return "questgenerator.talk.done";
-        Long ended = endedAt.getOrDefault(fullId, Map.of()).get(player);
-        if (ended != null && q.availability().cooldown() != null && host.now() - ended < q.availability().cooldown().seconds()) return "questgenerator.talk.cooldown";
-        if (ended != null && "daily".equals(repeat) && host.now() / 86400 == ended / 86400) return "questgenerator.talk.cooldown";
+        if (!again) {
+            Instance.State st = state(fullId, player);
+            String repeat = repeatOf(q);
+            if (st != null && "once".equals(repeat)) return "questgenerator.talk.done";
+            Long ended = endedAt.getOrDefault(fullId, Map.of()).get(player);
+            if (ended != null && q.availability().cooldown() != null && host.now() - ended < q.availability().cooldown().seconds()) return "questgenerator.talk.cooldown";
+            if (ended != null && "daily".equals(repeat) && host.now() / 86400 == ended / 86400) return "questgenerator.talk.cooldown";
+        }
         if (q.availability().occasion() != null && occasionActive(q.availability().occasion(), player) != Tri.TRUE) return "questgenerator.talk.not_yet";
         Instance probe = probe(q, player);
         if (probe.eval(q.availability().requires(), player) != Tri.TRUE) return "questgenerator.talk.not_yet";
+        if (chainBlocker(fullId, player) != null) return CHAIN;
         return null;
     }
 
@@ -710,7 +866,18 @@ public final class Engine {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
         for (String mod : missingPartners(q)) out.add(Starts.modName(mod));
         out.addAll(questgenerator.check.Dormancy.needs(q, host.engines()));
+        if (!ownUseBlocks(q).isEmpty()) out.add(questgenerator.check.Dormancy.NATIVE_USE_MOD);
         return List.copyOf(out);
+    }
+
+    /**
+     * The blocks with their own Use a quest's perform objectives are on, when CustomAffordances can't bind those yet
+     * (no capability bind_native_use); empty when it can, or isn't here (the quest is dormant for that already).
+     */
+    private java.util.Set<String> ownUseBlocks(Quest q) {
+        java.util.Set<String> engines = host.engines();
+        if (!engines.contains("affordances") || engines.contains(questgenerator.check.Dormancy.AFFORDANCE_NATIVE_USE)) return java.util.Set.of();
+        return questgenerator.check.Dormancy.ownUseBlocks(q, bindings.get(q.fullId()), host::ownUse);
     }
 
     /** Why a quest is dormant here (section 12): empty when it can run. */
@@ -721,11 +888,15 @@ public final class Engine {
         if (bindings.get(fullId) != null) b.put(game, bindings.get(fullId));
         List<String> out = new ArrayList<>(questgenerator.check.Dormancy.reasons(q, b.isEmpty() && q.things().isEmpty() ? Map.of() : b, game, host.engines()));
         for (String mod : missingPartners(q)) out.add("needs " + Starts.modName(mod) + ", which isn't installed");
+        java.util.Set<String> ownUse = ownUseBlocks(q);
+        if (!ownUse.isEmpty()) {
+            out.add("a perform objective on " + String.join(", ", ownUse) + " (a block with its own Use) needs a newer CustomAffordances (capability bind_native_use)");
+        }
         for (Map.Entry<String, questgenerator.model.Node> a : q.aliases().entrySet()) {
             questgenerator.model.Node n = a.getValue();
             String p = n.text("place");
             if ("location".equals(n.type()) && "place".equals(n.text("anchor")) && p != null && p.indexOf('/') >= 0
-                    && !n.flag("optional") && !places.containsKey(p)) {
+                    && !n.flag("optional") && n.fields().get("otherwise") == null && !places.containsKey(p)) {
                 out.add("waits for the place " + p + " (its mod registers it)");
             }
         }
@@ -942,6 +1113,18 @@ public final class Engine {
         Map<String, Object> ends = new java.util.TreeMap<>();
         endedAt.forEach((q, byPlayer) -> ends.put(q, new java.util.TreeMap<>(byPlayer)));
         m.put("endedAt", ends);
+        Map<String, Object> rs = new java.util.TreeMap<>();
+        runs.forEach((q, byOwner) -> rs.put(q, new java.util.TreeMap<>(byOwner)));
+        m.put("runs", rs);
+        List<Object> qs = new ArrayList<>();
+        for (Queued q : queued) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("quest", q.quest());
+            one.put("player", q.player());
+            if (q.mode() != null) one.put("mode", q.mode());
+            qs.add(one);
+        }
+        m.put("queued", qs);
         Map<String, Object> last = new java.util.TreeMap<>();
         lastSteps.forEach((q, byPlayer) -> {
             Map<String, Object> p = new java.util.TreeMap<>();
@@ -1034,6 +1217,23 @@ public final class Engine {
                 }
             }
         }
+        if (m.get("runs") instanceof Map<?, ?> rs) {
+            for (Map.Entry<?, ?> e : rs.entrySet()) {
+                if (!(e.getValue() instanceof Map<?, ?> byOwner)) continue;
+                Map<String, Long> into = runs.computeIfAbsent(String.valueOf(e.getKey()), k -> new HashMap<>());
+                for (Map.Entry<?, ?> p : byOwner.entrySet()) {
+                    if (p.getValue() instanceof Long l) into.put(String.valueOf(p.getKey()), l);
+                }
+            }
+        } else {
+            // A save from before runs were numbered: whoever has had a quest has had it once, as far as anyone knows.
+            history.forEach((q, byOwner) -> byOwner.keySet().forEach(k -> runs.computeIfAbsent(q, x -> new HashMap<>()).put(k, 1L)));
+        }
+        if (m.get("queued") instanceof List<?> qs) {
+            for (Object o : qs) {
+                if (o instanceof Map<?, ?> q) queued.add(new Queued(String.valueOf(q.get("quest")), String.valueOf(q.get("player")), q.get("mode") instanceof String s ? s : null));
+            }
+        }
         if (m.get("lastSteps") instanceof Map<?, ?> last) {
             for (Map.Entry<?, ?> e : last.entrySet()) {
                 if (!(e.getValue() instanceof Map<?, ?> byPlayer)) continue;
@@ -1120,6 +1320,7 @@ public final class Engine {
                     continue;
                 }
                 maxId = Math.max(maxId, in.id);
+                if (in.run == 0) in.run = 1; // saved before runs were numbered
                 String now = hashes.get(full);
                 if (in.definition != null && now != null && !now.equals(in.definition)) {
                     mine.add(0, "its definition changed since it was saved (" + in.definition + " to " + now + ")");
@@ -1302,6 +1503,7 @@ public final class Engine {
         m.put("player", player);
         m.put("quest", in.quest.fullId());
         m.put("instance", in.id);
+        if (in.run > 0) m.put("run", in.run);
         if (in.mode != null) m.put("mode", in.mode);
         if (in.quest.showcase() != null) {
             m.put("showcase", in.quest.showcase().kind());
@@ -1339,6 +1541,8 @@ public final class Engine {
         if (h != null && h.remove(key) != null) any = true;
         Map<String, Long> e = endedAt.get(fullId);
         if (e != null) e.remove(key);
+        if (runs.containsKey(fullId)) runs.get(fullId).remove(key);
+        queued.removeIf(w -> w.quest().equals(fullId) && w.player().equals(player));
         if (q.isShared()) {
             // The participants' own entries go with the server's run.
             if (h != null) h.clear();

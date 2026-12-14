@@ -40,11 +40,14 @@ public interface Game {
 
     // ---- what's installed, and the operator's switches -------------------------------------------------------
 
-    /** The engines installed (quest-format.md section 12): {@code rewards}, {@code effects}, {@code places}, {@code spells}. */
+    /**
+     * The engines installed (quest-format.md section 12): {@code rewards}, {@code effects}, {@code places}, {@code spells},
+     * {@code affordances}, {@code deck_events}, {@code loot}.
+     */
     Set<String> engines();
 
     /** An operator's switch: {@code hints}, {@code markers}. */
-    boolean setting(String name);
+    boolean setting(String name); // "hints", "markers", "playtests"
 
     /** Whether a mod's showcase quests are switched on ("Showcase quests", with its per-mod override). */
     boolean showcase(String mod);
@@ -54,6 +57,11 @@ public interface Game {
 
     /** A shared condition, as its JSON, about {@code subject} (null: the server): CommandDeck's library on Hytale. */
     Tri condition(String json, String subject);
+
+    /** The same, asked about a place ({@code here}; null: none). */
+    default Tri condition(String json, String subject, Pos here) {
+        return condition(json, subject);
+    }
 
     /** Whether a game id (an item, a block, an NPC role) has a tag, by the game's own tags and registries. */
     boolean hasTag(String gameId, String tag);
@@ -66,7 +74,33 @@ public interface Game {
     /** Takes up to {@code want} items whose id passes {@code item}; how many were taken, -1 when offline. */
     long take(String player, Predicate<String> item, long want);
 
+    /** The id of the item in a player's hand; null when there's none, or it can't tell. */
+    default String inHand(String player) {
+        return null;
+    }
+
+    /** Whether a block type has its own Use (a chest, door, coffin, bench or fire); false when it can't tell. */
+    default boolean ownUse(String block) {
+        return false;
+    }
+
+    /** An item's name in a player's language. */
+    default String itemName(String player, String item) {
+        return item;
+    }
+
     // ---- where things are ------------------------------------------------------------------------------------
+
+    /** Where a lost item is: the block it lies in, and the container block's id if it's in one (null: on the ground). */
+    record ItemSpot(Pos at, String container) {}
+
+    /**
+     * The nearest of an item within {@code within} blocks of a place, lying on the ground or in a container; null when
+     * there's none in the loaded world there. World thread.
+     */
+    default ItemSpot findItem(String item, Pos near, double within) {
+        return null;
+    }
 
     /** Where an entity (a player, an NPC, a spawn) is now; null when it isn't loaded or isn't one. */
     Pos entityPos(String entity);
@@ -100,8 +134,16 @@ public interface Game {
      */
     String spawnNpc(String role, Pos at, double tx, double tz, double within);
 
-    /** Drops one item on the ground at {@code (x, z)} in {@code at}'s world (no despawn, no merging); its entity id, or null. */
-    String spawnItem(String item, Pos at, double x, double z, boolean ownerOnly);
+    /** Whether {@link #spawnNpc} finds ground there that's reachable on foot (else it uses the surface); for the log. */
+    default boolean onFoot(Pos at, double tx, double tz, double within) {
+        return true;
+    }
+
+    /**
+     * Drops one item on the ground at {@code (x, z)} in {@code at}'s world (no despawn, no merging); its entity id, or null.
+     * With an {@code owner} (a player id), only that player can pick it up.
+     */
+    String spawnItem(String item, Pos at, double x, double z, String owner);
 
     /** The NPCs within {@code within} of a position, nearest first, as {id, role}; null when it can't look there. */
     List<String[]> npcsNear(Pos at, long within);
@@ -140,6 +182,39 @@ public interface Game {
 
     /** Sets a block; false when it couldn't (an unknown block). */
     boolean setBlock(String world, int x, int y, int z, String block);
+
+    /** Sets a block facing a way ({@link #facing}); false when it couldn't. */
+    default boolean setBlock(String world, int x, int y, int z, String block, int facing) {
+        return setBlock(world, x, y, z, block);
+    }
+
+    /** Which way the block at a position faces, as the game numbers it; 0 when that can't be told. */
+    default int facing(String world, int x, int y, int z) {
+        return 0;
+    }
+
+    /**
+     * {@code place_block}'s {@code facing} as the game numbers it, for this block: a compass name, up or down (its front
+     * turned that way), or the game's own number as digits. -1 when the block can't face that way.
+     */
+    default int facingOf(String block, String facing) {
+        return -1;
+    }
+
+    /** The block a state of it belongs to (an open chest is the chest); the id itself for any other. */
+    default String baseBlock(String block) {
+        return block;
+    }
+
+    /** Whether a block is no block: air. */
+    default boolean air(String block) {
+        return "Empty".equals(block);
+    }
+
+    /** Whether the block there holds items, so that using it opens it. */
+    default boolean isContainer(String world, int x, int y, int z) {
+        return true;
+    }
 
     /** Empties a container there; how many stacks it held. */
     int emptyContainer(String world, int x, int y, int z);
@@ -205,14 +280,130 @@ public interface Game {
     /** Puts an event on the server's event bus, in the player's world; does nothing without one. */
     void event(String type, String payloadJson, String player);
 
+    /** Listens to these event types on the server's event bus, and to no others; each is told to {@link Director#heard}. */
+    default void listen(Set<String> types) {}
+
+    /** What {@link #command} says when the runner has too much to do: ask again soon. */
+    String BUSY = "busy";
+
+    /**
+     * Runs a command, or a macro by its id, as a player or (null) as the console. Null when it started, {@link #BUSY}, or why
+     * it can't run.
+     */
+    default String command(String line, boolean macro, String as) {
+        return "this game has no command runner";
+    }
+
+    /** Rules about what creatures and blocks drop: CommandDeck's on Hytale; null without them. */
+    default Loot loot() {
+        return null;
+    }
+
+    /** The blocks, or with {@code mobs} the creatures, that have a tag, by the game's own look-up; empty when it can't tell. */
+    default List<String> tagged(boolean mobs, String tag) {
+        return List.of();
+    }
+
+    /** Whether an item comes from a mod, not the game. */
+    default boolean modItem(String item) {
+        return false;
+    }
+
+    /** Verbs on blocks: CustomAffordances on Hytale; null when it isn't installed. */
+    default Affordances affordances() {
+        return null;
+    }
+
+    /** Rules about drops, by owner ({@code a/b/c} is under {@code a/b}) and name. */
+    interface Loot {
+        /** Registers a rule, replacing the owner's one of that name; null when it's taken, else why not. */
+        String rule(String owner, String name, String json);
+
+        /** Takes out an owner's rules, and those of every owner under it. */
+        void removeAll(String owner);
+    }
+
+    /**
+     * A verb to bind to one block.
+     *
+     * @param verb     the verb, for a rule written here, or null with {@code rule}
+     * @param rule     a rule another mod ships, or null
+     * @param seconds  how long the key is held, or null for the verb's own
+     * @param message  the line when it completes, or null
+     * @param alone    whether the block's own rules wait
+     * @param type     hold only while the block is this; null: whatever is there
+     * @param policy   what a lost block means: {@code restore}, {@code spill}, {@code rebind}, {@code protect}
+     * @param audience the players it's there for
+     * @param notAfter a block a player placed after this (milliseconds since 1970) isn't the one meant; Long.MAX_VALUE: any is
+     * @param area     null for the one block at {@code at}; else any block it describes within its radius of {@code at}, and
+     *                 {@code type} and {@code policy} are null
+     */
+    record Deed(String verb, String rule, Double seconds, String message, boolean alone, Pos at, String type, String policy, List<String> audience,
+            long notAfter, Area area) {
+        Deed(String verb, String rule, Double seconds, String message, boolean alone, Pos at, String type, String policy, List<String> audience,
+                long notAfter) {
+            this(verb, rule, seconds, message, alone, at, type, policy, audience, notAfter, null);
+        }
+    }
+
+    /**
+     * Which blocks count in an area ({@code perform} with {@code area}): within {@code radius} of the centre, measured
+     * straight; of one of the {@code families} if any are given, and one of the {@code ids} if any are.
+     */
+    record Area(double radius, List<String> families, List<String> ids) {}
+
+    /** Verbs on blocks. What happens to a binding is told to {@link Director#performed} and {@link Director#blockLost}. */
+    interface Affordances {
+        /** Its handle, or null while the mod is still starting. */
+        String bind(Deed deed) throws IllegalArgumentException;
+
+        void audience(String handle, List<String> players);
+
+        void release(String handle);
+
+        /** Why a binding matches nothing though it was taken (an area's needs a newer CustomAffordances); null for nothing to say. */
+        default String note(String handle) {
+            return null;
+        }
+
+        /** Whether it binds by area ({@code perform} with {@code area}). */
+        default boolean areas() {
+            return false;
+        }
+
+        /** Whether it can bind a block with its own Use, a chest or a door; before, such a binding answers nothing. */
+        default boolean nativeUse() {
+            return false;
+        }
+    }
+
     /** Giving kits. {@code done} hears null when it went, else the problem. */
     interface Gifts {
+        /** The quest a gift is for, by zone and difficulty band ({@code errand}, {@code standard}, {@code hard}, {@code boss}). */
+        record Size(long zone, String band) {}
+
         void give(List<String> kits, String player, String why, String forMod, java.util.function.Consumer<String> done);
+
+        /** A gift sized for its quest: a drawn kit fills up to the band, and one over it is reported. */
+        default void give(List<String> kits, String player, String why, String forMod, Size size, java.util.function.Consumer<String> done) {
+            give(kits, player, why, forMod, done);
+        }
+
+        /** Gives a lost quest item's kit again, within the rewards mod's own limits. */
+        default void reissue(String kit, String player, String why, String forMod, java.util.function.Consumer<String> done) {
+            done.accept("it can't be given again here");
+        }
 
         /** Whether kits can be put into a placed container. */
         boolean canFill();
 
         void fill(List<String> kits, String world, int x, int y, int z, String why, String forMod, java.util.function.Consumer<String> done);
+
+        /** A container fill sized for its quest. */
+        default void fill(List<String> kits, String world, int x, int y, int z, String why, String forMod, Size size,
+                java.util.function.Consumer<String> done) {
+            fill(kits, world, x, y, z, why, forMod, done);
+        }
     }
 
     /** Applying, removing and curing effects. */

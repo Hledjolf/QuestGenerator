@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.1.0 (2026-12-14), Hytale 0.8.1
+
+- **For Hytale 0.8.1 (Update 8).** It doesn't load on 0.7.7; a 0.7.7 server keeps QuestGenerator 1.0.1.
+- **Needs CommandDeck 1.4.1 or later** (1.0.x took 1.3.0): quest steps that drop items, steps that wait on another mod's event, and the `block` condition come from it.
+- Quest lights go out with their quest, and no longer pile up while it runs.
+- Runs of a quest are numbered, in the Quest Log from the second one on ("Errand, run 2"), in the server's `quests.log`, and in the events for other mods (`run`).
+- A quest that leads to one you're still on can't be started until you finish that one, and says so. If another quest starts one you're already on, it starts when your current run ends.
+- Breaking or using a block counts whatever state it's in: a chest that has been opened is still that chest.
+- **Start over:** a running quest has a Start over button in the Quest Log, and its giver offers it too. It asks once, takes the quest's items back and begins again. Rewards you already had from it aren't given twice. A quest can forbid it.
+- **"I lost my ...":** a running quest has a button for each quest item you had, still need and no longer hold. Generous Operator gives it again, within its daily limit. On Easy, the first press looks where you lost it: a white beam marks it on the ground or in a chest nearby. Press again for a new one.
+- A quest you're on says Continue in the Quest Log, not Start.
+- An answer you type for a quest isn't sent to everyone's chat any more.
+- Holding a quest's item out to the wrong NPC is answered: "This is not the ... you're looking for."
+- For operators: `/quest stop all <player>` and `/quest reset all <player>`, and a quest name that's nearly right is answered with the nearest ones.
+- An operator stopping a quest takes its quest items back, as Start over does, and forgetting a player's finished quests takes the ones they shared with everyone off their Completed tab too.
+- The Quest Log shows a quest's lines from this run only (or its last one), not from every earlier run.
+- Items a quest leaves on the ground for one player can be picked up by that player. They couldn't be picked up at all before.
+- For operators: `/quest step <player> <quest> <step>` completes an active step of a player's run, and `/quest reissue <player> <quest> [item]` gives a quest item they lost again.
+- NPCs a quest spawned are removed when it ends, whether or not the quest despawns them itself.
+- A block a quest puts back when it's broken drops nothing while the quest is looking after it. Before, it could be broken again and again for its loot.
+- Sample: Search and sift puts the first barrel back by the beam when it asks you to break it, if it was broken earlier.
+- A quest whose block is lost with `if_lost: complete` now waits for an operator: the player is told the block is gone and to ask one, and the Quest Log says so. Before, it counted as done by itself.
+- With CustomAffordances, a quest that asks for a custom action on a chest, door, coffin, bench or fire waits for a CustomAffordances that can bind those (it says "Needs a newer CustomAffordances").
+- For quest authors: `check-quests.py` checks every condition CommandDeck answers against CommandDeck's own rules, and calls one that could never be true (a field of the wrong type, or one its type doesn't have) an error. The server warns about it at start-up too.
+- For playtest servers: a "Non-Op Playtests" tab (a setting, off by default) lists every showcase quest a player can start without an operator, and runs a finished one again.
+- A window that updates just as another opens can no longer disconnect the player.
+- A new showcase quest, "What's new in QuestGenerator 1.1", and with CustomAffordances a new sample, "Sample: Search and sift": a quest's own search still finds something in a barrel you've emptied, in any barrel nearby, and in one you break.
+- Every sample but Everyone together is listed in the Non-Op Playtests tab too.
+- A block a quest placed goes away with the quest after it's been used or another mod has moved it, unless it's a chest that was opened.
+- Sample: Camp clearing finds camps with Hal's Mapper 1.0.2 and later. With an older Hal's Mapper, it's listed as needing 1.0.2 and isn't offered.
+- With Generous Operator 1.2, rewards and quest chests are sized for the quest's zone and difficulty, and the constructor notes a reward that pays more than its difficulty does.
+- **For quest authors: quest format 1.2.** A verb on one block (CustomAffordances), another mod's events, commands with an undo, an alias's position in any condition, a fall-back for a place that isn't found, and items that drop only for players on a step. `run_macro` works too. `place_block` takes `facing`. A verb can be on any block of a kind in an area, such as any shelf in a library (CustomAffordances with `within_area`).
+
 ## 1.0.1 (2026-12-04), Hytale 0.7.7
 
 - A quest giver speaks under its own name in the dialogue window and chat, the same as its nameplate.

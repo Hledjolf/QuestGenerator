@@ -10,7 +10,8 @@ import java.util.List;
 /**
  * Glows only one player sees (probe 16: a particle effect sent with a viewer list): the {@code highlight} action's
  * glow at a place (quest-format.md 8), and the constructor's glow at the edge of an area around the author
- * (constructor.md 3, "Area around here"). Called every 2 s by whoever owns the glow; each call is one puff.
+ * (constructor.md 3, "Area around here"). Called every 2 s by whoever owns the glow; each call is one puff, which the
+ * client ends after {@link #LIFETIME}: the white beam never ends by itself.
  */
 final class Glows {
     private Glows() {}
@@ -22,6 +23,8 @@ final class Glows {
      * {@code Lore_Note_Glow}, drawn at the centre of the block ({@link #beam}).
      */
     static final String BEAM = "Lore_Note_Glow";
+    /** How long one puff lasts, in seconds: a little over the 2 s between puffs, so a steady light doesn't blink. */
+    static final float LIFETIME = 2.5f;
     /** Puffs around an area's edge. */
     static final int RING_POINTS = 24;
 
@@ -31,7 +34,7 @@ final class Glows {
         Ref<EntityStore> ref = p == null ? null : p.getReference();
         if (ref == null || !ref.isValid()) return false;
         try {
-            ParticleUtil.spawnParticleEffect(effect == null ? DEFAULT : effect, x, y, z, List.of(ref), ref.getStore());
+            ParticleUtil.spawnParticleEffect(effect == null ? DEFAULT : effect, x, y, z, 0f, 0f, 0f, 1f, null, null, List.of(ref), ref.getStore(), LIFETIME);
             return true;
         } catch (RuntimeException e) {
             return false;

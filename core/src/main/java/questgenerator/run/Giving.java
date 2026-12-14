@@ -57,7 +57,9 @@ final class Giving {
             d.log(in, "give at " + n.pointer() + ": no kit");
             return;
         }
+        boolean questItem = thing != null || in.quest.items().values().stream().anyMatch(q -> q.kit() != null && q.kit().equals(n.text("kit")));
         for (String p : a.to()) {
+            if (!questItem && !pay(in, n.pointer(), p)) continue;
             // A quest item is given only to someone who doesn't hold it already (section 8).
             if (thing != null && d.held(in, p, thing) > 0) d.log(in, "give " + n.text("item") + ": " + d.game.name(p) + " holds it already");
             else give(in, List.of(kit), p, in.quest.title());
@@ -67,10 +69,34 @@ final class Giving {
     void reward(Instance in, Step.Reward r, List<String> players) {
         if (r.effect() != null) {
             Double seconds = r.duration() == null ? null : (double) r.duration().seconds();
-            for (String p : players) boon(in, p, r.effect(), seconds, r.strength(), source(in) + "reward", 0L, true);
+            for (String p : players) {
+                if (pay(in, r.pointer(), p)) boon(in, p, r.effect(), seconds, r.strength(), source(in) + "reward", 0L, true);
+            }
             return;
         }
-        for (String p : players) give(in, r.kits(), p, r.reason() != null ? r.reason() : in.quest.title());
+        for (String p : players) {
+            if (pay(in, r.pointer(), p)) give(in, r.kits(), p, r.reason() != null ? r.reason() : in.quest.title());
+        }
+    }
+
+    /** Whether something is to be given: not when a run that was started over gave it already. */
+    private boolean pay(Instance in, String pointer, String player) {
+        if (in.pay(pointer + "|" + player)) return true;
+        d.log(in, "reward at " + pointer + " for " + d.game.name(player) + ": given before they started over, not again");
+        return false;
+    }
+
+    /** A lost quest item, given again. {@code done} hears null when it went, else why not; at once, or later. */
+    void reissue(Instance in, Quest.QuestItem item, String player, java.util.function.Consumer<String> done) {
+        Game.Gifts g = d.game.gifts();
+        if (g == null) {
+            done.accept("Generous Operator isn't installed");
+            return;
+        }
+        g.reissue(Things.kit(in, item.kit()), player, d.text(player, in.quest.title()), in.quest.mod(), problem -> {
+            d.log(in, "lost item " + item.name() + " for " + d.game.name(player) + ": " + (problem == null ? "given again" : problem));
+            done.accept(problem);
+        });
     }
 
     void give(Instance in, List<String> kits, String player, String reasonKey) {
@@ -95,7 +121,7 @@ final class Giving {
         String why = reason.equals(title) ? title : title + ": " + reason;
         List<String> qualified = new ArrayList<>();
         for (String k : kits) qualified.add(Things.kit(in, k));
-        g.give(qualified, player, why, in.quest.mod(), problem -> {
+        g.give(qualified, player, why, in.quest.mod(), Director.sizeOf(in.quest), problem -> {
             if (problem == null) {
                 d.log(in, "reward " + kits + " given to " + who);
             } else if (betweenWorlds(problem)) {

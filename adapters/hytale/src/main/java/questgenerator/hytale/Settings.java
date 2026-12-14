@@ -20,6 +20,7 @@ final class Settings {
     static final String FILE = "config.json";
     static final String SHOWCASE = "showcase_quests";
     static final String SHOWCASE_FOR = "showcase_quests_for";
+    static final String PLAYTESTS = "playtest_tab";
     /** 1.0.0's switch for QuestGenerator's own samples, which are its showcase quests now. */
     static final String OLD_SAMPLES = "QuestSamples";
     private static final String OWN = "Hledjolf:QuestGenerator";
@@ -28,6 +29,8 @@ final class Settings {
     volatile boolean showcase;
     /** Mods that differ from {@link #showcase}: by id, or by the name after its colon, in lower case. */
     private volatile Map<String, Boolean> showcaseFor = Map.of();
+    /** The Quest Log has a tab of every showcase quest a player can test without an operator. */
+    volatile boolean playtests;
     /** Hints shown (quest-format.md 1.6). */
     volatile boolean hints = true;
     /** Quests' map markers ({@code marker}, quest-format.md 8). */
@@ -58,6 +61,7 @@ final class Settings {
             }
             showcase = flag(m, SHOWCASE, false, warn);
             showcaseFor = perMod(m.get(SHOWCASE_FOR), warn);
+            playtests = flag(m, PLAYTESTS, false, warn);
             hints = flag(m, "QuestHints", true, warn);
             markers = flag(m, "QuestMarkers", true, warn);
         } catch (IOException | RuntimeException e) {
@@ -73,6 +77,7 @@ final class Settings {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put(SHOWCASE, false);
         m.put(SHOWCASE_FOR, "");
+        m.put(PLAYTESTS, false);
         m.put("QuestHints", true);
         m.put("QuestMarkers", true);
         return m;
@@ -88,6 +93,7 @@ final class Settings {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put(SHOWCASE, false);
         m.put(SHOWCASE_FOR, !untouched && old.get(OLD_SAMPLES) instanceof Boolean b ? OWN + "=" + (b ? "on" : "off") : "");
+        m.put(PLAYTESTS, false);
         for (Map.Entry<String, Object> e : old.entrySet()) {
             if (!OLD_SAMPLES.equals(e.getKey())) m.put(e.getKey(), e.getValue());
         }

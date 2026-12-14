@@ -52,6 +52,8 @@ public final class Validator {
         v.foreclosed();
         v.lostItems();
         v.engines();
+        v.drops();
+        v.filledBy();
         v.blockers();
         return v.out;
     }
@@ -530,17 +532,78 @@ public final class Validator {
         }
         // cast (1.1) is read from SpellCrafter's listener: without "spells" listed, the quest would wait for ever
         // on a server without SpellCrafter instead of being dormant (3.3).
-        if (!q.engines().contains("spells")) {
-            for (Node o : Walk.objectives(q)) {
-                if ("cast".equals(o.type())) {
-                    refuse(Problem.INVALID, o.pointer(), "\"cast\" needs \"spells\" in \"engines\" (SpellCrafter)");
-                    break;
-                }
+        for (Node o : Walk.objectives(q)) {
+            switch (o.type()) {
+                case "cast" -> needs("spells", o.pointer(), "\"cast\"", "SpellCrafter");
+                case "perform" -> needs("affordances", o.pointer(), "\"perform\"", "CustomAffordances");
+                case "event" -> needs("deck_events", o.pointer(), "an \"event\" objective", "CommandDeck 1.4");
+                default -> { }
             }
+        }
+        for (Step s : q.steps()) {
+            if (!s.drops().isEmpty()) needs("loot", s.pointer() + "/drops", "\"drops\"", "CommandDeck 1.4.1");
         }
         // "rewards" in engines is accepted and ignored (3.3, 2026-11-14): QuestGenerator itself requires Generous Operator.
         if (effectUse != null && !q.engines().contains("effects")) {
             warn(Problem.ENGINE_NOT_LISTED, effectUse, "this uses effects (BuffEffects) without \"effects\" in \"engines\": without BuffEffects they'll do nothing");
+        }
+    }
+
+    private final Set<String> saidNeeds = new HashSet<>();
+
+    /** Refuses a use of another mod's engine the quest doesn't list, once each. */
+    private void needs(String engine, String pointer, String what, String mod) {
+        if (!q.engines().contains(engine) && saidNeeds.add(engine)) refuse(Problem.INVALID, pointer, what + " needs \"" + engine + "\" in \"engines\" (" + mod + ")");
+    }
+
+    /** A step's drop that no objective of this step or a later one counts (a set of items may hold it, so it isn't judged). */
+    private void drops() {
+        for (Step s : q.steps()) {
+            if (s.drops().isEmpty()) continue;
+            Set<String> counted = new HashSet<>();
+            boolean sets = false;
+            for (Step t : fromOn(s)) {
+                List<Node> all = new ArrayList<>(t.objectives());
+                for (Step.Option o : t.choices()) all.add(o.on());
+                for (Node o : all) {
+                    for (String f : new String[] {"thing", "holding"}) {
+                        Quest.Thing thing = o.text(f) == null ? null : q.things().get(o.text(f));
+                        if (thing == null) continue;
+                        counted.add(thing.name());
+                        sets |= "items".equals(thing.kind());
+                    }
+                }
+            }
+            for (Node n : s.drops()) {
+                if (!sets && n.text("item") != null && !counted.contains(n.text("item"))) {
+                    warn(Problem.DROP_UNUSED, n.pointer(), "\"" + n.text("item") + "\" drops, but no objective of this step or a later one counts it");
+                }
+            }
+        }
+    }
+
+    /** A step and every step that can follow from it. */
+    private Set<Step> fromOn(Step first) {
+        Set<Step> out = new LinkedHashSet<>(List.of(first));
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (Step t : q.steps()) {
+                if (out.contains(t)) continue;
+                for (String from : positiveRefs(t.requires())) {
+                    if (steps.get(from) != null && out.contains(steps.get(from))) changed |= out.add(t);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** {@code filled} with {@code by} asks which of an alias's two definitions filled it, so it needs two. */
+    private void filledBy() {
+        for (Condition c : Walk.conditions(q)) {
+            if (!"filled".equals(c.type()) || c.text("by") == null) continue;
+            Node a = q.aliases().get(c.text("alias"));
+            if (a != null && a.fields().get("otherwise") == null) refuse(Problem.INVALID, c.pointer(), "\"by\" goes with an alias that has \"otherwise\"; \"" + c.text("alias") + "\" has one way to fill");
         }
     }
 

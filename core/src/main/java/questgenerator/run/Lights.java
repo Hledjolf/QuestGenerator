@@ -25,6 +25,20 @@ final class Lights {
     private record Highlight(Instance in, String alias, List<String> players, String effect, String step) {}
 
     private final List<Highlight> highlights = new ArrayList<>();
+
+    /** How long a lost item's beam lasts, in seconds, unless the player has it back sooner. */
+    static final long POINT_SECONDS = 300;
+
+    /** A beam on a lost item ("item|player" in its instance), for that player alone, until a time. */
+    private record Point(Instance in, String key, String player, Pos at, long until) {}
+
+    private final List<Point> points = new ArrayList<>();
+
+    /** Lights a lost item's place for its player. */
+    void point(Instance in, String key, String player, Pos at) {
+        points.removeIf(p -> p.in() == in && p.key().equals(key));
+        points.add(new Point(in, key, player, at, d.now() + POINT_SECONDS));
+    }
     private long ticks;
 
     void add(Host.Action a) {
@@ -41,11 +55,20 @@ final class Lights {
 
     void ended(Instance in) {
         highlights.removeIf(h -> h.in() == in);
+        points.removeIf(p -> p.in() == in);
     }
 
     /** Every other call (every 2 s): each highlight glows for its players within 48 blocks. */
     void sweep() {
-        if (highlights.isEmpty() || ticks++ % 2 != 0) return;
+        if ((highlights.isEmpty() && points.isEmpty()) || ticks++ % 2 != 0) return;
+        long now = d.now();
+        points.removeIf(p -> !p.in().running() || now > p.until() || !p.in().pointed.contains(p.key()));
+        for (Point p : points) {
+            Pos me = d.game.entityPos(p.player());
+            if (me != null && me.world().equals(p.at().world()) && p.at().distance(me.xyz()) <= SEEN_WITHIN) {
+                d.game.beam(p.player(), (int) Math.floor(p.at().x()), (int) Math.floor(p.at().y()), (int) Math.floor(p.at().z()));
+            }
+        }
         for (Highlight h : List.copyOf(highlights)) {
             if (!h.in().running()) {
                 highlights.remove(h);

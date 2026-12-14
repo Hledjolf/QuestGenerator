@@ -6,8 +6,8 @@ Quests are data files. A mod ships them, or an operator builds them in the game 
 
 ## Requirements
 
-- A Hytale server (or singleplayer), **0.7.7**.
-- **CommandDeck 1.3.0** or later (conditions and commands).
+- A Hytale server (or singleplayer), **0.8.1** (Update 8). QuestGenerator 1.0.x is for 0.7.7.
+- **CommandDeck 1.4.1** or later (conditions, commands, loot rules and the event bus).
 - **Generous Operator 1.1.0** or later (rewards and treasure chests).
 - **Mod Settings Manager 1.0.2** or later (settings).
 - Optional: **BuffEffects 1.0.1** or later (boons), **Hal's Mapper 1.0** or later (places, routes, map markers, cave treasure).
@@ -41,14 +41,14 @@ The plugin jar is written to `build/mods/`. `core/` is game-agnostic Java 17; `a
 
 ## Game APIs used
 
-**Hytale** (server 0.7.7). None of these is under `com.hypixel.hytale.builtin.*`:
+**Hytale** (server 0.8.1). None of these is under `com.hypixel.hytale.builtin.*`:
 - **Plugins and events:** `server.core.plugin` (`JavaPlugin`, `PluginManager`); `server.core.event.events` (`BootEvent`, `PlayerReadyEvent`, `PlayerDisconnectEvent`, `PlayerChatEvent`).
 - **ECS events:** `server.core.event.events.ecs` (`BreakBlockEvent`, `PlaceBlockEvent`, `UseBlockEvent.Post`, `UseEntityEvent.Post`, `CraftRecipeEvent.Post`, `InventoryChangeEvent`, `DiscoverZoneEvent.Display`).
 - **Damage and projectiles:** `server.core.modules.entity.damage` (`Damage`, `DamageCause`, `DamageEventSystem`, `KillFeedEvent`); `server.core.modules.projectile.event.ProjectileLaunchEvent`.
 - **Entities and inventories:** `server.core.modules.entity` (item entities, `DespawnComponent`, `PreventPickup`, `PreventItemMerging`, `TransformComponent`); `server.core.inventory` (`InventoryComponent`, `ItemContainer`, `ItemStack` metadata).
-- **NPCs, worlds and text:** `server.npc` (`NPCPlugin.spawnNPC`, `NPCEntity`); `server.core.universe` (worlds, players, spawn provider, heightmaps, `WorldTimeResource`); `server.core.modules.i18n`; `server.core.command`.
+- **NPCs, worlds and text:** `server.npc` (`NPCPlugin.spawnNPC`, `NPCComponent`); `server.core.HytaleServer` (its task scheduler); `server.core.universe` (worlds, players, spawn provider, heightmaps, `WorldTimeResource`); `server.core.modules.i18n`; `server.core.command`.
 
-**Other mods:** CommandDeck 1.4 (`hledjolf.conditions.api`, `hledjolf.events.api`; it runs with 1.3 too, without the events); Generous Operator 1.1 (`generousoperator.api`); BuffEffects 1.0.1 (`buffeffects.api`, optional); Hal's Mapper's `halsmapper.places` 1.0 (optional).
+**Other mods:** CommandDeck 1.4.1 (`hledjolf.conditions.api`, `hledjolf.events.api`, `hledjolf.loot.api`); Generous Operator 1.1 (`generousoperator.api`); BuffEffects 1.0.1 (`buffeffects.api`, optional); Hal's Mapper's `halsmapper.places` 1.0 (optional).
 
 ## License
 

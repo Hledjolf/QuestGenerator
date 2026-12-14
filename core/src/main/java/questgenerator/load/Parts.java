@@ -20,15 +20,15 @@ final class Parts {
     static final long NEAR_MOST = 128;
 
     /** Actions that load but aren't carried out yet (section 12, {@code not_built}). */
-    static final Set<String> NOT_BUILT = Set.of("run_macro", "hytale.change_reputation");
+    static final Set<String> NOT_BUILT = Set.of("hytale.change_reputation");
 
     static final String[] OPS = {"eq", "ne", "lt", "le", "gt", "ge"};
 
-    /** CommandDeck's shared condition types (commanddeck.conditions 1.1, CommandDeck 1.3.0), checked by its library. */
+    /** CommandDeck's shared condition types (commanddeck.conditions 1.1, and {@code block} of 1.2, CommandDeck 1.4.0), checked by its library. */
     static final Set<String> SHARED_CONDITIONS = Set.of("item_count", "stat", "health", "time_of_day", "distance",
             "in_area", "counter", "player_online", "is_night", "weather", "zone", "in_fluid", "near_fluid",
             "near_entity", "wielding", "wearing", "game_mode", "movement", "out_of_combat", "alive", "is_player",
-            "has_permission", "light_level", "players_online");
+            "has_permission", "light_level", "players_online", "block");
 
     /** Section 13. {@code place} and {@code break} are defined in 7.2; {@code affect} and {@code offer} left the draft at 1.0. */
     static final Set<String> RESERVED_OBJECTIVES = Set.of("deliver_player", "use_item_on", "escort", "race", "carry",
@@ -48,6 +48,8 @@ final class Parts {
     private static final Set<String> BLOCK = Set.of("block");
     private static final Set<String> SUBJECTS = Set.of("npc", "player");
     private static final Set<String> NONE = Set.of();
+    /** Aliases that have a position. */
+    private static final Set<String> WHERE = Set.of("npc", "location", "area", "player");
 
     /** Where an action list is, which decides whether {@code this} may be used. */
     enum Place {
@@ -75,7 +77,7 @@ final class Parts {
             return null;
         }
         String hint = c.textKey("hint", false);
-        subject(c);
+        subject(c, type);
         List<Condition> of = new ArrayList<>();
         switch (type) {
             case "all", "any" -> {
@@ -183,7 +185,11 @@ final class Parts {
                 option(c, "option", null);
                 c.choice("is", null, "chosen", "open", "closed");
             }
-            case "filled" -> c.ref(Reading.RefKind.ALIAS, "alias", true, NONE);
+            case "filled" -> {
+                c.ref(Reading.RefKind.ALIAS, "alias", true, NONE);
+                if (c.has("by")) c.choice("by", null, "first", "otherwise");
+                else c.raw("by");
+            }
             case "held" -> {
                 if (c.has("of")) {
                     Condition child = condition(c.raw("of"), c.at("of"), r);
@@ -202,6 +208,9 @@ final class Parts {
                 c.takeRest();
                 c.values.remove("type");
                 c.values.remove("hint");
+                for (Map.Entry<String, Object> e : c.values.entrySet()) {
+                    if (!"subject".equals(e.getKey())) aliasesIn(c, e.getValue(), c.at(e.getKey()));
+                }
                 return new Condition(type, List.of(), c.values, hint, where);
             }
         }
@@ -210,10 +219,34 @@ final class Parts {
         return new Condition(type, List.copyOf(of), c.values, hint, where);
     }
 
-    /** {@code subject} (11.1): an {@code npc} or {@code player} alias, {@code this}, or CommandDeck's own forms. */
-    private static void subject(Ctx c) {
+    /** The name in {@code { "alias": name }}, which stands for that alias's position; null when it isn't one. */
+    static String aliasPosition(Object v) {
+        return v instanceof Map<?, ?> m && m.size() == 1 && m.get("alias") instanceof String s ? s : null;
+    }
+
+    /** Records every alias another mod's condition gives as a position. */
+    private static void aliasesIn(Ctx c, Object v, String where) {
+        String alias = aliasPosition(v);
+        if (alias != null) c.refAt(Reading.RefKind.ALIAS, alias, Ctx.child(where, "alias"), WHERE, null);
+        else if (v instanceof Map<?, ?> m) m.forEach((k, x) -> aliasesIn(c, x, Ctx.child(where, String.valueOf(k))));
+        else if (v instanceof List<?> l) {
+            for (int k = 0; k < l.size(); k++) aliasesIn(c, l.get(k), Ctx.child(where, k));
+        }
+    }
+
+    /**
+     * {@code subject} (11.1): an {@code npc} or {@code player} alias, {@code this}, or CommandDeck's own forms. On a shared or
+     * namespaced condition also {@code { "alias": name }}: the condition is asked about that place.
+     */
+    private static void subject(Ctx c, String type) {
         if (!c.has("subject")) return;
         Object s = c.raw("subject");
+        String place = aliasPosition(s);
+        if (place != null && (SHARED_CONDITIONS.contains(type) || type.indexOf('.') >= 0)) {
+            c.refAt(Reading.RefKind.ALIAS, place, Ctx.child(c.at("subject"), "alias"), WHERE, null);
+            c.values.put("subject", s);
+            return;
+        }
         if (!(s instanceof String name) || name.isEmpty()) {
             c.invalid("subject", "\"subject\" is an npc alias, \"this\", or a player name or placeholder");
             return;
@@ -431,6 +464,20 @@ final class Parts {
                     a.raw("mode");
                 }
             }
+            case "command" -> {
+                for (String f : new String[] {"line", "undo"}) {
+                    if ("undo".equals(f) && !a.has(f)) {
+                        a.raw(f);
+                        continue;
+                    }
+                    String line = a.str(f, true);
+                    if (line == null) continue;
+                    String bare = line.startsWith("/") ? line.substring(1) : line;
+                    if (bare.trim().isEmpty() || line.indexOf('\n') >= 0) a.invalid(f, "\"" + f + "\" is one command, such as \"/time set day\"");
+                    placeholders(a, line, a.at(f));
+                }
+                a.choice("as", "console", "console", "player");
+            }
             case "run_macro" -> {
                 a.str("macro", true);
                 a.choice("as", "console", "console", "player");
@@ -481,6 +528,7 @@ final class Parts {
                 a.raw("mark_for");
                 a.ref(Reading.RefKind.ALIAS, "at", true, LOCATION);
                 a.bool("bury", false);
+                a.facing("facing");
                 if (a.has("fill")) a.contentId("fill", true);
                 else a.raw("fill");
                 if (a.has("as")) a.ref(Reading.RefKind.ALIAS, "as", true, LOCATION);
@@ -520,6 +568,17 @@ final class Parts {
             a.r.warn(questgenerator.model.Problem.NOT_BUILT, a.ptr, "\"" + does + "\" isn't carried out by this QuestGenerator yet: the quest runs, and the action is skipped");
         }
         return new Node(does, a.values, a.ptr);
+    }
+
+    /** The aliases a command line names ({@code {alias:<name>}}, {@code {alias:<name>.world}}). */
+    private static void placeholders(Ctx a, String line, String where) {
+        for (int k = line.indexOf("{alias:"); k >= 0; k = line.indexOf("{alias:", k + 1)) {
+            int end = line.indexOf('}', k);
+            String name = end < 0 ? "" : line.substring(k + 7, end);
+            if (name.endsWith(".world")) name = name.substring(0, name.length() - 6);
+            if (name.isEmpty()) a.r.refuse(questgenerator.model.Problem.INVALID, where, "an alias in a command is {alias:<name>} or {alias:<name>.world}");
+            else a.refAt(Reading.RefKind.ALIAS, name, where, WHERE, null);
+        }
     }
 
     /** {@code give}'s {@code data}: each value a text key or literal text, or {@code { "fact": name }}. */
@@ -742,6 +801,8 @@ final class Parts {
             case "shoot" -> holding(o);
             case "cast" -> cast(o);
             case "clear" -> o.ref(Reading.RefKind.ALIAS, "at", true, LOCATION);
+            case "perform" -> perform(o);
+            case "event" -> event(o);
             default -> {
                 if (RESERVED_OBJECTIVES.contains(type)) o.invalid("type", "\"" + type + "\" is reserved for a later format");
                 else o.invalid("type", "\"" + type + "\" isn't an objective type");
@@ -830,6 +891,97 @@ final class Parts {
             o.raw("within");
         }
         o.choice("result", "cast", "cast", "fizzled", "any");
+    }
+
+    /** {@code perform} (1.2): a verb of CustomAffordances' on one block, written here or a rule another mod ships. */
+    private static void perform(Ctx o) {
+        String which = o.oneOf("verb", "rule");
+        if ("verb".equals(which)) {
+            o.id("verb", true);
+            o.number("hold_seconds", null, 0, 30);
+            o.textKey("message", false);
+        } else if ("rule".equals(which)) {
+            String rule = o.contentId("rule", true);
+            if (rule != null && rule.indexOf('/') < 0) o.invalid("rule", "\"" + rule + "\" isn't a full rule id (\"Hledjolf:MyMod/search_desk\")");
+            o.notHere("hold_seconds", "goes with \"verb\": a rule has its own");
+            o.notHere("message", "goes with \"verb\": a rule has its own");
+            o.notHere("alone", "goes with \"verb\": a rule says it itself");
+        }
+        for (String f : new String[] {"verb", "rule", "hold_seconds", "message"}) o.raw(f);
+        o.bool("alone", false);
+        String where = o.oneOf("at", "area");
+        if (where == null) {
+            o.raw("at");
+            o.raw("area");
+        } else if ("area".equals(where)) {
+            // Any matching block in an area: no one block is named, so nothing can be lost or lit.
+            o.ref(Reading.RefKind.ALIAS, "area", true, AREA);
+            if (!o.has("block") && !o.has("family")) o.invalid(null, "\"area\" needs \"block\" or \"family\": which blocks in it count");
+            o.notHere("if_destroyed", "goes with \"at\": an area names no one block to lose");
+            o.notHere("if_lost", "goes with \"at\": an area names no one block to lose");
+            for (String f : new String[] {"if_destroyed", "if_lost"}) o.raw(f);
+            if (o.has("family")) o.id("family", true);
+            else o.raw("family");
+        } else {
+            o.ref(Reading.RefKind.ALIAS, "at", true, LOCATION);
+            o.notHere("family", "goes with \"area\"");
+            o.raw("family");
+            o.raw("area");
+            o.choice("if_destroyed", "restore", "restore", "spill", "rebind", "protect");
+            if (!o.has("if_lost")) o.r.warn(questgenerator.model.Problem.NO_FALLBACK, o.ptr, "\"if_lost\" isn't given, so the step fails if its block is lost for good: say fail, complete or skip");
+            o.choice("if_lost", "fail", "fail", "complete", "skip");
+        }
+        if (o.has("block")) o.ref(Reading.RefKind.THING, "block", true, BLOCK);
+        else o.raw("block");
+    }
+
+    /** {@code event} (1.2): another mod's report on CommandDeck's event bus, its fields matched. */
+    private static void event(Ctx o) {
+        String type = o.str("event", true);
+        if (type != null && !isEventType(type)) o.invalid("event", "\"" + type + "\" isn't an event type (\"mymod.something_happened\")");
+        o.choice("credit", "player", "player", "nearest", "participants");
+        boolean place = false;
+        if (o.has("match")) {
+            Ctx m = o.obj("match", true);
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (String k : m == null ? Set.<String>of() : m.map.keySet()) {
+                Object v = m.raw(k);
+                String alias = aliasPosition(v);
+                if (alias != null) {
+                    place = true;
+                    o.refAt(Reading.RefKind.ALIAS, alias, Ctx.child(m.at(k), "alias"), WHERE, null);
+                } else if (v instanceof String s && s.startsWith("{") && !"{player}".equals(s) && !"{owner}".equals(s)) {
+                    m.invalid(k, "a match is \"{player}\", \"{owner}\", { \"alias\": name } or a plain value; found \"" + s + "\"");
+                } else if (!(v instanceof String || v instanceof Long || v instanceof Double || v instanceof Boolean)) {
+                    m.invalid(k, "a match is text, a number, true, false or { \"alias\": name }");
+                }
+                if (v != null) out.put(k, v);
+            }
+            if (m != null && out.isEmpty()) o.invalid("match", "\"match\" names at least one field");
+            o.values.put("match", out);
+        } else {
+            o.raw("match");
+        }
+        if (place) o.whole("within", 1L, false, 0);
+        else o.notHere("within", "goes with an alias in \"match\"");
+        o.raw("within");
+    }
+
+    /** Lower-case words, digits and underscores, with at least one dot between them. */
+    private static boolean isEventType(String s) {
+        boolean dot = false;
+        char before = '.';
+        for (int k = 0; k < s.length(); k++) {
+            char c = s.charAt(k);
+            if (c == '.') {
+                if (before == '.') return false;
+                dot = true;
+            } else if (!(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_')) {
+                return false;
+            }
+            before = c;
+        }
+        return dot && before != '.';
     }
 
     /** {@code cause}: the game's own damage cause names, opaque here. */

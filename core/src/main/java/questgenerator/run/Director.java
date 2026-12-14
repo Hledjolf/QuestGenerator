@@ -21,7 +21,8 @@ import questgenerator.model.Step;
  *
  * <p>Its parts: {@link Searches} (aliases a map provider fills, routes, markers and words), {@link Placing}
  * ({@code place_block}, chest fills, cleanup), {@link Giving} (rewards, boons and effects), {@link Lights}
- * ({@code highlight} and the trail) and {@link Banners}. Call {@link #sweep} once a second, on the world thread.
+ * ({@code highlight} and the trail), {@link Banners}, {@link Performs} (verbs on blocks), {@link BusEvents} (other mods'
+ * events), {@link Commands} and {@link Drops}. Call {@link #sweep} once a second, on the world thread.
  */
 public final class Director implements Host {
     /** QuestGenerator's own mod id: its samples, and its own marker owners. */
@@ -36,6 +37,10 @@ public final class Director implements Host {
     final Banners banners = new Banners(this);
     final Roles roles = new Roles(this);
     final Spawners spawners = new Spawners(this);
+    final Performs performs = new Performs(this);
+    final BusEvents busEvents = new BusEvents(this);
+    final Commands commands = new Commands(this);
+    final Drops drops = new Drops(this);
 
     public Director(Game game) {
         this.game = game;
@@ -58,6 +63,10 @@ public final class Director implements Host {
         lights.sweep();
         settle();
         spawners.sweep();
+        busEvents.sweep();
+        performs.sweep();
+        commands.sweep();
+        drops.sweep();
     }
 
     // ---- time and players ---------------------------------------------------------------------------------
@@ -87,6 +96,20 @@ public final class Director implements Host {
         return game.setting("hints");
     }
 
+    @Override
+    public boolean playtests() {
+        return game.setting("playtests");
+    }
+
+    /**
+     * The size of a quest's gifts: its zone and band, or zone 1 and {@code errand} for a showcase quest, whatever it
+     * says (showcase.md). Null when the quest has no band (a silent quest without rewards).
+     */
+    static Game.Gifts.Size sizeOf(questgenerator.model.Quest q) {
+        if (q.showcase() != null) return new Game.Gifts.Size(1, "errand");
+        return q.band() == null ? null : new Game.Gifts.Size(Math.max(1, q.zone()), q.band());
+    }
+
     /** A mod's showcase quests are switched on and off together (3.8). */
     @Override
     public boolean questOn(Quest q) {
@@ -104,6 +127,11 @@ public final class Director implements Host {
     }
 
     @Override
+    public boolean ownUse(String block) {
+        return block != null && game.ownUse(block);
+    }
+
+    @Override
     public Tri installed(String mod) {
         return mod == null ? Tri.UNKNOWN : game.installed(mod);
     }
@@ -114,11 +142,16 @@ public final class Director implements Host {
      */
     @Override
     public Tri condition(Condition c, String subject) {
+        return condition(c, subject, null);
+    }
+
+    @Override
+    public Tri condition(Condition c, String subject, Pos here) {
         Map<String, Object> json = new LinkedHashMap<>();
         json.put("type", c.type());
         json.putAll(c.fields());
         try {
-            return game.condition(Json.write(json), subject);
+            return here == null ? game.condition(Json.write(json), subject) : game.condition(Json.write(json), subject, here);
         } catch (RuntimeException e) {
             return Tri.UNKNOWN;
         }
@@ -214,9 +247,47 @@ public final class Director implements Host {
         }
     }
 
+    /** {@code otherwise} (1.2): fills an alias whose first definition found nothing from its second. False when it can't. */
+    private boolean fallBack(Instance in, String name) {
+        if (!(in.quest.aliases().get(name).fields().get("otherwise") instanceof Node second)) return false;
+        in.useOtherwise(name, true);
+        String v = fill(in, name, second);
+        if (v != null) {
+            in.fillAlias(name, v);
+            log(in, "alias " + name + " = " + v + " (otherwise)");
+            return true;
+        }
+        if (settling(in, name)) return true;
+        in.useOtherwise(name, false);
+        return false;
+    }
+
+    @Override
+    public boolean otherwise(Instance in, String alias) {
+        searches.drop(in, alias);
+        if (!fallBack(in, alias)) return false;
+        if (in.alias(alias) != null) refilled(in);
+        return true;
+    }
+
+    /** Fills an alias again from the start, as when the quest began (a lost block's {@code rebind}). */
+    void fillAgain(Instance in, String alias) {
+        searches.drop(in, alias);
+        settling.remove(settlingKey(in, alias));
+        in.emptyAlias(alias);
+        log(in, "alias " + alias + " is filled again");
+        refilled(in);
+    }
+
     /** Where an alias is now: a stored position, a route's node, or its entity's position (an NPC, a player). */
     Pos where(Instance in, String alias) {
         if (alias == null) return null;
+        // An area stands where its centre does now: placing a block there may have moved the spot to the ground.
+        questgenerator.model.Node shape = in.quest.aliases().get(alias);
+        if (shape != null && "area".equals(shape.type()) && shape.text("centre") != null && !alias.equals(shape.text("centre"))) {
+            Pos c = where(in, shape.text("centre"));
+            if (c != null) return c;
+        }
         String v = in.alias(alias);
         int dot = alias.lastIndexOf('.');
         String r = v == null && dot > 0 ? in.alias(alias.substring(0, dot)) : null;
@@ -231,6 +302,16 @@ public final class Director implements Host {
     public double[] position(Instance in, String alias) {
         Pos p = where(in, alias);
         return p == null ? null : p.xyz();
+    }
+
+    @Override
+    public Pos aliasPlace(Instance in, String alias) {
+        return where(in, alias);
+    }
+
+    @Override
+    public String homeWorld() {
+        return game.defaultWorld();
     }
 
     @Override
@@ -290,6 +371,8 @@ public final class Director implements Host {
                 if (v != null) {
                     in.fillAlias(e.getKey(), v);
                     log(in, "alias " + e.getKey() + " = " + v);
+                } else if (e.getValue().fields().get("otherwise") != null && fillState(in, e.getKey()) == Tri.FALSE) {
+                    fallBack(in, e.getKey());
                 }
             }
         }
@@ -421,6 +504,124 @@ public final class Director implements Host {
         if (v != null) in.fillAlias(alias, v);
     }
 
+    // ---- other mods' reports -------------------------------------------------------------------------------
+
+    /** An event on the server's event bus, of a type the game was asked to listen to. On the world thread. */
+    public void heard(String type, String world, Map<String, Object> payload) {
+        busEvents.heard(type, world, payload);
+    }
+
+    /** A player did a bound verb. On the world thread, after the mod that reports it is done. */
+    public void performed(String handle, String player) {
+        performs.completed(handle, player);
+    }
+
+    /** A bound block is gone ({@link Performs#lost}). On the world thread, after the mod that reports it is done. */
+    public void blockLost(String handle, String player, String reason, String type, int facing) {
+        performs.lost(handle, player, reason, type, facing);
+    }
+
+    static final String WRONG_NPC = "questgenerator.turn_in.wrong";
+
+    /**
+     * A player used an NPC with an item in their hand that a quest wants handed to another: they're told so. The NPC's
+     * own dialogue opens as ever.
+     */
+    public void wrongHandOver(String player, String npc) {
+        String item = engine == null || npc == null ? null : game.inHand(player);
+        if (item == null) return;
+        for (Instance in : engine.running()) {
+            String meant = in.meantFor(player, npc, item);
+            if (meant == null) continue;
+            String name = speaker(in, meant);
+            game.say(player, null, WRONG_NPC, t -> Text.fill(t, k -> "npc".equals(k) ? name : null));
+            return;
+        }
+    }
+
+    /** A quest item a player had, still needs and hasn't got: its name in the quest, and in words. */
+    public record Lost(String item, String name) {}
+
+    @Override
+    public List<Lost> lost(Instance in, String player) {
+        List<Lost> out = new ArrayList<>();
+        if (in.test || game.gifts() == null) return out;
+        for (questgenerator.model.Quest.QuestItem q : in.quest.items().values()) {
+            if (q.kit() == null || !"reissue".equals(q.reobtain()) || !in.hadItems.contains(q.name() + "|" + player)) continue;
+            if (in.stillNeeds(q.thing(), player) == 0 || held(in, player, q.thing()) != 0) continue;
+            String id = itemOf(in, q.thing());
+            out.add(new Lost(q.name(), id == null ? q.name() : game.itemName(player, id)));
+        }
+        return out;
+    }
+
+    /** "I lost my ...": the item's kit again. What came of it is returned when it's known at once, else told in chat. */
+    @Override
+    public String giveLost(Instance in, String player, String item) {
+        return giveLost(in, player, item, true);
+    }
+
+    @Override
+    public String giveLost(Instance in, String player, String item, boolean look) {
+        Lost l = null;
+        for (Lost x : lost(in, player)) {
+            if (x.item().equals(item)) l = x;
+        }
+        if (l == null) return text(player, "questgenerator.log.not_lost");
+        String name = l.name();
+        String key = item + "|" + player;
+        if (look && looksFirst(in) && !in.pointed.contains(key)) {
+            // runs.md 5: on Easy, the first press looks where the item left the bag; a second one gives it again.
+            in.pointed.add(key);
+            Game.ItemSpot spot = lookFor(in, player, in.quest.items().get(item));
+            if (spot != null) {
+                lights.point(in, key, player, spot.at());
+                log(in, player + "'s lost " + item + " is " + (spot.container() == null ? "on the ground" : "in " + spot.container()) + " at " + spot.at().text());
+                String container = spot.container() == null ? null : game.itemName(player, spot.container());
+                return Text.fill(text(player, container == null ? "questgenerator.log.lost_on_ground" : "questgenerator.log.lost_in_container"),
+                        k -> "item".equals(k) ? name : "container".equals(k) ? container : null);
+            }
+        }
+        boolean[] returned = {false};
+        String[] answer = {null};
+        giving.reissue(in, in.quest.items().get(item), player, problem -> {
+            String line = text(player, problem == null ? "questgenerator.log.given_again" : "questgenerator.log.not_given_again");
+            String said = Text.fill(line, k -> "item".equals(k) ? name : "why".equals(k) ? problem : null);
+            if (returned[0]) game.chat(player, said);
+            else answer[0] = said;
+        });
+        returned[0] = true;
+        return answer[0] != null ? answer[0] : Text.fill(text(player, "questgenerator.log.asked_again"), k -> "item".equals(k) ? name : null);
+    }
+
+    /** How far from where it left the bag a lost item is looked for, in blocks. */
+    static final double LOOK_WITHIN = 8;
+
+    /** Whether "I lost my ..." looks for the item before giving it again: on Easy, and in a quest without modes. */
+    static boolean looksFirst(Instance in) {
+        return in.mode == null || "easy".equals(in.mode);
+    }
+
+    /** Where a lost quest item is now, near where it left the player's bag (or the player, if that wasn't seen). */
+    private Game.ItemSpot lookFor(Instance in, String player, questgenerator.model.Quest.QuestItem q) {
+        String id = q == null ? null : itemOf(in, q.thing());
+        if (id == null) return null;
+        String at = in.lostAt.get(q.name() + "|" + player);
+        Pos near = at != null ? Pos.parse(at) : game.entityPos(player);
+        return near == null ? null : game.findItem(id, near, LOOK_WITHIN);
+    }
+
+    @Override
+    public String placeOf(String player) {
+        Pos p = game.entityPos(player);
+        return p == null ? null : p.text();
+    }
+
+    /** The server is stopping: takes out what isn't saved. */
+    public void stopping() {
+        drops.clear();
+    }
+
     @Override
     public String gaveUpLine(Instance in, String alias) {
         return searches.notMapped(in, alias, 0) ? Searches.NOT_MAPPED_LINE : null;
@@ -439,7 +640,13 @@ public final class Director implements Host {
         double[] xz = Things.scatter(in, at, within);
         String id = game.spawnNpc(role, at, xz[0], xz[1], within);
         // A quest-spawned NPC of a giver's role is a giver too: keywords near it, and trigger: approach.
-        if (id != null) game.spawned(id, role);
+        if (id != null) {
+            game.spawned(id, role);
+            // Where it stood, against where it was wanted: an NPC nobody can find is in a bad spot, or has gone.
+            Pos stood = game.entityPos(id);
+            log(in, "spawned " + role + " " + id + " at " + (stood == null ? "an unknown place" : stood.text()) + ", wanted " + Math.round(xz[0]) + "," + Math.round(xz[1])
+                    + (game.onFoot(at, xz[0], xz[1], within) ? " (reachable on foot)" : " (the surface: nowhere reachable on foot)"));
+        }
         return id;
     }
 
@@ -464,12 +671,13 @@ public final class Director implements Host {
             return;
         }
         double radius = Things.radius(area == null ? null : in.quest.aliases().get(area));
+        String owner = !"owner".equals(n.text("protect")) ? null : a.player() != null ? a.player() : in.owner.player();
         int made = 0;
         for (long k = 0; k < a.count(); k++) {
             String item = Things.pickItem(in, b);
             if (item == null) break;
             double[] xz = Things.scatter(in, c, radius);
-            String id = game.spawnItem(item, c, xz[0], xz[1], "owner".equals(n.text("protect")));
+            String id = game.spawnItem(item, c, xz[0], xz[1], owner);
             if (id == null) continue;
             in.recordSpawn(n.text("id"), id);
             made++;
@@ -516,12 +724,14 @@ public final class Director implements Host {
         for (Map.Entry<String, String> e : in.ledger().entrySet()) {
             if (groups.contains(e.getValue())) refs.add(e.getKey());
         }
+        int there = 0;
         for (String r : refs) {
+            if (game.entityPos(r) != null) there++;
             game.remove(r);
             in.forget(Roles.prefix(r));
             if (engine != null) engine.spawnGone(r);
         }
-        log(in, "despawn: " + refs.size());
+        log(in, "despawn: " + refs.size() + " (" + there + " found)");
     }
 
     private void take(Action a) {
@@ -575,6 +785,7 @@ public final class Director implements Host {
             case "remove_effect" -> giving.removeEffect(a);
             case "cure_effects" -> giving.cureEffects(a);
             case "swap_role" -> roles.swap(a);
+            case "command", "run_macro" -> commands.run(a);
             case "hytale.set_game_flag" -> gameFlag(a);
             default -> log(in, n.type() + " at " + n.pointer() + ": not in this build yet, skipped");
         }
@@ -614,6 +825,8 @@ public final class Director implements Host {
         placing.ended(in);
         roles.ended(in);
         spawners.ended(in);
+        performs.ended(in, null);
+        commands.ended(in);
     }
 
     @Override
@@ -621,6 +834,7 @@ public final class Director implements Host {
         giving.stepEnded(in, step);
         searches.stepEnded(in, step);
         lights.stepEnded(in, step);
+        performs.ended(in, step);
     }
 
     // ---- what other parts of the adapter hear about --------------------------------------------------------

@@ -99,6 +99,8 @@ public final class QuestLog {
 
     /** Shown in place of a step's lines while a place for it is still being found (quest-format.md 6, opening). */
     public static final String GENERATING = "questgenerator.log.generating";
+    /** An objective whose block was lost, waiting for an operator ({@code if_lost: complete}). */
+    public static final String HANDED_OFF = "questgenerator.perform.waiting";
 
     /**
      * An active step.
@@ -113,18 +115,23 @@ public final class QuestLog {
      *
      * @param state   {@code running}, {@code complete} or {@code failed}
      * @param endedAt when it ended (seconds), or 0
-     * @param history its journal lines (text keys), oldest first
+     * @param history its journal lines (text keys) from this run, or the last one, oldest first: earlier runs' lines are
+     *                kept but not shown
      * @param timeLeft seconds left on the quest's own time limit, or -1 (2026-11-16 playtest, s7.4: it wasn't shown)
+     * @param run     which of the player's runs of the quest it is, from 1; 0 when it isn't running, or is a test
+     * @param lost    the quest items the player lost and could have again
+     * @param over    whether the player may start it over
      */
     public record Entry(String quest, String mod, String title, String summary, String state, List<StepView> steps,
-            List<String> history, long endedAt, int participants, long timeLeft) {
+            List<String> history, long endedAt, int participants, long timeLeft, long run, List<Director.Lost> lost, boolean over) {
         public Entry(String quest, String mod, String title, String summary, String state, List<StepView> steps,
                 List<String> history, long endedAt, int participants) {
-            this(quest, mod, title, summary, state, steps, history, endedAt, participants, -1);
+            this(quest, mod, title, summary, state, steps, history, endedAt, participants, -1, 0, List.of(), false);
         }
 
-        Entry withTimeLeft(long t) {
-            return new Entry(quest, mod, title, summary, state, steps, history, endedAt, participants, t);
+        Entry of(Engine e, Instance in, String player) {
+            return new Entry(quest, mod, title, summary, state, steps, history, endedAt, participants, in.questTimeLeft(), in.run,
+                    e.host().lost(in, player), Recover.canStartOver(e, in, player));
         }
     }
 
@@ -143,7 +150,7 @@ public final class QuestLog {
                 if (in.step(s.id()) != Instance.StepState.ACTIVE || s.isTerminal()) continue;
                 steps.add(new StepView(s.id(), s.journal(), lines(e, in, s, player), s.timer() == null ? -1 : Math.max(0, in.timerLeft(s))));
             }
-            out.add(entry(e, in.quest, "running", steps, player, 0, in.participants().size()).withTimeLeft(in.questTimeLeft()));
+            out.add(entry(e, in.quest, "running", steps, player, 0, in.participants().size(), in.id).of(e, in, player));
         }
         return out;
     }
@@ -159,7 +166,7 @@ public final class QuestLog {
             Quest q = e.quest(h.getKey());
             if (q == null || q.silent() || h.getValue() == Instance.State.RUNNING || running.contains(h.getKey())) continue;
             Long at = e.endedAt(h.getKey(), player);
-            out.add(entry(e, q, h.getValue() == Instance.State.COMPLETE ? "complete" : "failed", List.of(), player, at == null ? 0 : at, 0));
+            out.add(entry(e, q, h.getValue() == Instance.State.COMPLETE ? "complete" : "failed", List.of(), player, at == null ? 0 : at, 0, -1));
         }
         out.sort((a, b) -> Long.compare(b.endedAt(), a.endedAt()));
         return out;
@@ -176,10 +183,17 @@ public final class QuestLog {
         return out;
     }
 
-    private static Entry entry(Engine e, Quest q, String state, List<StepView> steps, String player, long endedAt, int participants) {
+    /** @param run the instance whose lines to show, or -1 for the quest's last one the player has lines from */
+    private static Entry entry(Engine e, Quest q, String state, List<StepView> steps, String player, long endedAt, int participants, long run) {
+        List<Engine.JournalLine> all = e.journal(player);
+        if (run < 0) {
+            for (Engine.JournalLine j : all) {
+                if (j.quest().equals(q.fullId())) run = j.instance();
+            }
+        }
         List<String> history = new ArrayList<>();
-        for (Engine.JournalLine j : e.journal(player)) {
-            if (j.quest().equals(q.fullId())) history.add(j.key());
+        for (Engine.JournalLine j : all) {
+            if (j.quest().equals(q.fullId()) && j.instance() == run) history.add(j.key());
         }
         return new Entry(q.fullId(), q.mod(), q.title(), q.summary(), state, steps, history, endedAt, participants);
     }
@@ -190,7 +204,11 @@ public final class QuestLog {
         Map<String, String> facts = facts(in, player);
         for (int k = 0; k < s.objectives().size(); k++) {
             Node o = s.objectives().get(k);
-            if (o.text("show") == null) continue;
+            if (o.text("show") == null || in.dropped(s.id(), k)) continue;
+            if (in.handedOff(s.id(), k)) {
+                out.add(new Line(HANDED_OFF, -1, -1, false, null));
+                continue;
+            }
             int before = out.size();
             if ("reach".equals(o.type()) && o.text("route") != null && routeLines(e, in, s, k, o, player, out)) {
                 for (int i = before; i < out.size(); i++) out.set(i, out.get(i).with(facts));

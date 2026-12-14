@@ -26,6 +26,11 @@ import questgenerator.model.Problem;
 public final class Session {
 
 
+    /** The draft's band, {@code errand} when it says none. */
+    private String band() {
+        return Draft.str(draft, "band") == null ? "errand" : Draft.str(draft, "band");
+    }
+
     /** Why the picker leaves this kit out of the draft as it stands, or null. */
     private String unfit(String kit) {
         return draft == null ? null : ctx.catalog().kitUnfit(kit, Draft.whole(draft, "zone", 1), Draft.str(draft, "band") == null ? "errand" : Draft.str(draft, "band"),
@@ -133,6 +138,14 @@ public final class Session {
          * can't be told, otherwise why it would be refused, in words.
          */
         default String rewardCheck(String kit) {
+            return null;
+        }
+
+        /**
+         * Whether the rewards mod rates a kit over what a quest of this zone and band pays: {@code over}; null when it's
+         * within, or can't be told. Never a refusal: the readout notes it, and the picker still offers it.
+         */
+        default String rewardSize(String kit, long zone, String band) {
             return null;
         }
 
@@ -704,6 +717,9 @@ public final class Session {
                 // Typed in by id, though the picker leaves it out: say why (constructor.md 8).
                 String unfit = unfit(kit);
                 if (unfit != null) warnings.add(ctx.words().say("questgenerator.constructor.warn.not_offered", kit, unfit));
+                else if ("over".equals(ctx.catalog().rewardSize(kit, Draft.whole(draft, "zone", 1), band()))) {
+                    warnings.add(ctx.words().say("questgenerator.constructor.warn.over_band", kit, band()));
+                }
             }
         }
         readout = new Readout(true, List.of(), warnings, needs(), change, Sentences.writtenOut(draft, ctx.words()));

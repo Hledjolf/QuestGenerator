@@ -126,6 +126,15 @@ final class Bindings {
                 r.refuse(Problem.UNBOUND_THING, Ctx.child(b.pointer(), "things"), "the " + b.game() + " binding doesn't bind \"" + t.name() + "\"");
             }
         }
+        // A step's drop is one item: a pick would be a list of its own.
+        for (questgenerator.model.Step s : q.steps()) {
+            for (Node n : s.drops()) {
+                Binding.ThingBinding tb = b.things().get(n.text("item"));
+                if (tb != null && tb.item() == null) {
+                    r.refuse(Problem.INVALID, Ctx.child(Ctx.child(b.pointer(), "things"), n.text("item")), "step \"" + s.id() + "\" drops \"" + n.text("item") + "\", so it binds one item: { \"item\": \"<item id>\" }");
+                }
+            }
+        }
         // An NPC the quest spawns needs a role to spawn; one it swaps to needs exactly one role.
         Map<String, String> spawned = new LinkedHashMap<>();
         for (Node a : q.aliases().values()) {

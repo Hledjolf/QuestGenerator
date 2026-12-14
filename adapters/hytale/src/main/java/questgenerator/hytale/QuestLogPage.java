@@ -109,10 +109,6 @@ final class QuestLogPage extends InteractiveCustomUIPage<QuestLogPage.NoEvent> {
     }
 
     private void send(UiOps ops) {
-        if (closed || ops == null || ops.isEmpty()) return;
-        UICommandBuilder cmd = new UICommandBuilder();
-        UIEventBuilder ev = new UIEventBuilder();
-        UiTranslate.into(ops, cmd, ev);
-        sendUpdate(cmd, ev, false);
+        Pages.send(playerRef, this, () -> closed, ops);
     }
 }

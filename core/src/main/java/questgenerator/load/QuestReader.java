@@ -54,6 +54,7 @@ final class QuestReader {
         Set<String> engines = engines(q);
         Quest.Showcase showcase = showcase(q, availability);
         boolean retired = Boolean.TRUE.equals(q.bool("retired", false));
+        boolean restart = Boolean.TRUE.equals(q.bool("restart", true));
 
         Map<String, Quest.Thing> things = new LinkedHashMap<>();
         for (Map.Entry<String, Ctx> e : q.entries("things", "thing").entrySet()) {
@@ -113,7 +114,7 @@ final class QuestReader {
 
         Quest partial = new Quest(r.mod, r.file, id == null ? "" : id, type, title, summary, silent, banners, modes,
                 zone == null ? 1 : zone, band, scope, availability, engines, things, items, facts, aliases, setup,
-                cleanup, steps, exports == null ? List.of() : exports, timeLimit, Map.of(), showcase, retired);
+                cleanup, steps, exports == null ? List.of() : exports, timeLimit, Map.of(), showcase, retired, restart);
         if (!silent || partial.hasRewards()) {
             String why = silent ? "a silent quest that gives rewards needs it, for reward sizing" : "it's required here";
             if (zone == null && !q.has("zone")) q.invalid(null, "\"zone\" is missing: " + why);
@@ -142,7 +143,7 @@ final class QuestReader {
 
         Quest quest = new Quest(r.mod, r.file, id, type, title, summary, silent, banners, modes, partial.zone(), band, scope,
                 availability, engines, things, items, facts, aliases, setup, cleanup, steps, partial.exports(),
-                timeLimit, bindings, showcase, retired);
+                timeLimit, bindings, showcase, retired, restart);
         resolve(quest, d, r);
         aliasCycles(quest, r);
         return quest;
@@ -174,6 +175,9 @@ final class QuestReader {
             s.raw("with");
         }
         Long order = s.whole("order", 0L, false, -Names.MAX_WHOLE);
+        String plan = null;
+        if (s.has("plan")) plan = s.id("plan", true);
+        else s.raw("plan");
         s.finish();
         String why = "a showcase quest is started from the Showcase tab, so its \"start\" is \"offer\" or \"command\", not ";
         if (availability.entries().isEmpty()) {
@@ -183,7 +187,7 @@ final class QuestReader {
         for (Quest.Entry e : availability.entries()) {
             if (!startsFromTab(e.start())) q.r.refuse(Problem.INVALID, Ctx.child(e.pointer(), "start"), why + "\"" + e.start() + "\"");
         }
-        return kind == null ? null : new Quest.Showcase(kind, version, order == null ? 0 : order, with);
+        return kind == null ? null : new Quest.Showcase(kind, version, order == null ? 0 : order, with, plan);
     }
 
     /** The partner mods of an {@code integration} showcase quest: at least one, each once, never the quest's own mod. */
@@ -341,6 +345,8 @@ final class QuestReader {
         if ("trigger".equals(start)) {
             Ctx o = e.obj("on", true);
             if (o != null) on = Parts.objective(o, d, shared, false);
+            if (on != null && "perform".equals(on.type())) e.invalid("on", "a \"perform\" needs its block, and a quest's places aren't known before it starts");
+            if (on != null && "event".equals(on.type()) && !"player".equals(on.text("credit"))) e.invalid("on", "a trigger starts the quest for the event's own player, so its \"credit\" is \"player\"");
         } else {
             e.notHere("on", "goes with \"start\": \"trigger\"");
             e.raw("on");
@@ -351,18 +357,21 @@ final class QuestReader {
         return id == null || start == null ? null : new Quest.Entry(id, start, on, requires, actions, e.ptr);
     }
 
+    /** Section 3.3. */
+    private static final List<String> ENGINES = List.of("rewards", "effects", "spells", "affordances", "deck_events", "loot");
+
     private static Set<String> engines(Ctx q) {
         Set<String> out = new LinkedHashSet<>();
         Object v = q.raw("engines");
         if (v == null) return out;
         if (!(v instanceof List<?> l)) {
-            q.invalid("engines", "\"engines\" is a list of \"rewards\", \"effects\" and \"spells\"");
+            q.invalid("engines", "\"engines\" is a list of " + ENGINES);
             return out;
         }
         for (int k = 0; k < l.size(); k++) {
             Object e = l.get(k);
-            if (("rewards".equals(e) || "effects".equals(e) || "spells".equals(e)) && out.add((String) e)) continue;
-            q.r.refuse(Problem.INVALID, Ctx.child(q.at("engines"), k), "each engine is \"rewards\", \"effects\" or \"spells\", listed once; found " + Ctx.describe(e));
+            if (e instanceof String s && ENGINES.contains(s) && out.add(s)) continue;
+            q.r.refuse(Problem.INVALID, Ctx.child(q.at("engines"), k), "each engine is one of " + ENGINES + ", listed once; found " + Ctx.describe(e));
         }
         return out;
     }
@@ -489,6 +498,15 @@ final class QuestReader {
                 }
                 if ("player".equals(anchor) && shared) a.invalid("anchor", "a shared quest has no starting player to anchor to");
                 offset(a);
+                boolean mayMiss = search || "place".equals(anchor) && a.map.get("place") instanceof String p && p.indexOf('/') >= 0;
+                if (a.has("otherwise")) {
+                    if (!mayMiss) a.invalid("otherwise", "\"otherwise\" goes with an anchor that may find nothing (\"site\", \"prefab\", \"nearest\" or another mod's place)");
+                    if (Boolean.TRUE.equals(a.map.get("optional"))) a.invalid("optional", "with \"otherwise\" the alias always fills, so it isn't optional");
+                    Ctx o = a.obj("otherwise", true);
+                    if (o != null) a.values.put("otherwise", otherwise(o, shared));
+                } else {
+                    a.raw("otherwise");
+                }
                 for (String f : new String[] {"of", "place", "site", "prefab", "nearest", "near"}) a.raw(f);
                 a.bool("movable", true);
             }
@@ -525,6 +543,25 @@ final class QuestReader {
         a.finish();
         a.values.remove("kind");
         return new Node(kind, a.values, a.ptr);
+    }
+
+    /** A {@code location}'s second definition (1.2), used when the first finds nothing: one that needs no search. */
+    private static Node otherwise(Ctx o, boolean shared) {
+        String anchor = o.choice("anchor", WORLD_SPAWN, WORLD_SPAWN, "player", "alias", "place");
+        if ("alias".equals(anchor)) o.ref(Reading.RefKind.ALIAS, "of", true, PLACED);
+        else o.notHere("of", "goes with \"anchor\": \"alias\"");
+        if ("place".equals(anchor)) {
+            String place = o.id("place", true);
+            if (place != null) o.refAt(Reading.RefKind.PLACE, place, o.at("place"), Set.of(), null);
+        } else {
+            o.notHere("place", "goes with \"anchor\": \"place\"");
+        }
+        if ("player".equals(anchor) && shared) o.invalid("anchor", "a shared quest has no starting player to anchor to");
+        offset(o);
+        o.raw("of");
+        o.raw("place");
+        o.finish();
+        return new Node("location", o.values, o.ptr);
     }
 
     private static void route(Ctx a) {
@@ -646,9 +683,14 @@ final class QuestReader {
         String journal = s.textKey("journal", false);
         Boolean repeatable = s.bool("repeatable", false);
         List<String> replaces = s.idList("replaces", false, false);
+        List<Node> drops = new ArrayList<>();
+        for (Ctx x : s.objList("drops", false)) {
+            Node n = drop(x);
+            if (n != null) drops.add(n);
+        }
         boolean isTerminal = !terminal.isEmpty();
         if (isTerminal) {
-            for (String f : new String[] {"objectives", "choices", "need", "completes_on", "fails_if", "timer", "on_complete", "on_fail", "repeatable"}) {
+            for (String f : new String[] {"objectives", "choices", "need", "completes_on", "fails_if", "timer", "on_complete", "on_fail", "repeatable", "drops"}) {
                 s.notHere(f, "has no use on a terminal step: it ends the quest the moment it's reached (its on_start and rewards run)");
             }
         }
@@ -656,7 +698,47 @@ final class QuestReader {
         if (id == null) return null;
         return new Step(id, requires, isTerminal ? terminal : null, objectives, List.copyOf(choices), pick, chooseFor,
                 need == null ? 0 : need, completesOn, failsIf, timer, onStart, onComplete, onFail, rewards, journal,
-                repeatable, replaces == null ? List.of() : replaces, s.ptr);
+                repeatable, replaces == null ? List.of() : replaces, List.copyOf(drops), s.ptr);
+    }
+
+    /** One of a step's {@code drops} (1.2): an item added to what some creatures, blocks or drop lists drop. */
+    private static Node drop(Ctx x) {
+        Ctx from = x.obj("from", true);
+        String which = null;
+        if (from != null) {
+            which = from.oneOf("mobs", "blocks", "lists");
+            if ("mobs".equals(which) || "blocks".equals(which)) {
+                String thing = from.ref(Reading.RefKind.THING, which, true, Set.of("mobs".equals(which) ? "npc" : "block"));
+                x.values.put("thing", thing);
+            } else if ("lists".equals(which)) {
+                Object v = from.raw("lists");
+                List<String> ids = new ArrayList<>();
+                if (v instanceof List<?> l) {
+                    for (Object e : l) {
+                        if (e instanceof String s && !s.isEmpty()) ids.add(s);
+                    }
+                }
+                if (ids.isEmpty() || !(v instanceof List<?> l2) || ids.size() != l2.size()) from.invalid("lists", "\"lists\" is a list of at least one drop list id");
+                x.values.put("ids", ids);
+            }
+            for (String f : new String[] {"mobs", "blocks", "lists"}) from.raw(f);
+            from.finish();
+        }
+        x.values.put("from", which);
+        x.ref(Reading.RefKind.THING, "item", true, Set.of("item"));
+        long min = 1, max = 1;
+        Object c = x.raw("count");
+        if (c instanceof List<?> l && l.size() == 2 && l.get(0) instanceof Long a && l.get(1) instanceof Long b && a >= 1 && b >= a && b <= 64) {
+            min = a;
+            max = b;
+        } else if (c != null) {
+            x.invalid("count", "\"count\" is [min, max], whole numbers from 1 to 64");
+        }
+        x.values.put("min", min);
+        x.values.put("max", max);
+        x.number("chance", 1.0, 0, 1);
+        x.finish();
+        return which == null ? null : new Node("drop", x.values, x.ptr);
     }
 
     private static Step.Option option(Ctx o, String step, Parts.Declared d, boolean shared) {
@@ -932,6 +1014,8 @@ final class QuestReader {
             List<String> to = new ArrayList<>();
             for (String f : new String[] {"at", "of", "centre", "near", "from", "to"}) {
                 String t = e.getValue().text(f);
+                if (t != null && q.aliases().containsKey(t)) to.add(t);
+                t = e.getValue().fields().get("otherwise") instanceof Node o ? o.text(f) : null;
                 if (t != null && q.aliases().containsKey(t)) to.add(t);
             }
             for (String t : e.getValue().ids("aliases")) {

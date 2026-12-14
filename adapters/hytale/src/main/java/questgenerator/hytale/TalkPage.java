@@ -100,18 +100,14 @@ final class TalkPage extends InteractiveCustomUIPage<TalkPage.NoEvent> {
             closeNow();
             return;
         }
-        if (ops == null || ops.isEmpty()) return;
-        UICommandBuilder cmd = new UICommandBuilder();
-        UIEventBuilder ev = new UIEventBuilder();
-        UiTranslate.into(ops, cmd, ev);
-        sendUpdate(cmd, ev, false);
+        Pages.send(playerRef, this, () -> closed, ops);
     }
 
     void closeNow() {
         if (closed) return;
         closed = true;
         try {
-            close();
+            Pages.close(playerRef, this);
         } catch (RuntimeException e) {
             plugin.warn("The dialogue window didn't close: " + e);
         }

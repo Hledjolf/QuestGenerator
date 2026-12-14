@@ -3,7 +3,7 @@
 // The layout and the checks follow CommandDeck's (read as a pattern, not a dependency).
 plugins { base }
 
-val releaseVersion = "1.0.1"
+val releaseVersion = "1.1.0"
 // ---- Dev build version, the same block as the ecosystem's other mods. An unreleased build is
 // <releaseVersion>+dev.<commit count>, worked out from git when the build runs. The commit, whether it's dirty, and
 // the build time go in build.json inside the jar. Dirty means uncommitted changes to tracked files, other than the
@@ -221,6 +221,11 @@ val markReady = tasks.register("markReady") {
     }
 }
 tasks.named("check") { finalizedBy(markReady) }
+
+// The window files' check (checkUi) is a private tool's, in tools/: the public build has no such file.
+file("tools/check-ui.gradle.kts").takeIf { it.isFile }?.let { apply(from = it) }
+// A build whose published text shows the decision process isn't ready (MOD-FOLDER-STANDARD.md, "Our decision process").
+markReady.configure { dependsOn("checkNoPrivateRefs") }
 gradle.projectsEvaluated {
     markReady.configure {
         mustRunAfter(readyProjects.flatMap { it.tasks.withType<Test>().toList() })
@@ -255,7 +260,9 @@ val checkNoPrivateRefs = tasks.register("checkNoPrivateRefs") {
         val words = listOf(Regex("""\b""" + "J" + """im\b""", RegexOption.IGNORE_CASE), Regex("lue" + "bke", RegexOption.IGNORE_CASE),
             Regex("""[A-Z]:[\\/](Tools|Users|GitHubRepos)""", RegexOption.IGNORE_CASE), Regex("""\b""" + "com" + """ms[\\/]"""),
             Regex("""\b""" + "des" + """ign[\\/]"""), Regex("CLA" + """UDE\.md"""), Regex("PLAY" + """TEST\.md"""),
-            Regex("""\b(GO|UME|CD|CS|QG|HM|HT|BFX|RM|RS|MSM)-D?[0-9]{3}\b"""))
+            Regex("""\b(GO|UME|CD|CS|QG|HM|HT|BFX|RM|RS|MSM)-D?[0-9]{3}\b"""),
+            // The decision-process search the public export is checked with (MOD-FOLDER-STANDARD.md, "Our decision process").
+            Regex("rat" + "if|" + "DECI" + """SIONS\.jsonl|\b[A-Z]{2,4}-D?""" + "C" + """[0-9]{3}\b""", RegexOption.IGNORE_CASE))
         val textExt = setOf("java", "json", "md", "txt", "kts", "properties", "ui", "lang", "bat", "")
         val hits = publishedSet().filter { it.extension.lowercase() in textExt }.flatMap { f ->
             f.readLines(Charsets.UTF_8).withIndex().filter { (_, l) -> words.any { it.containsMatchIn(l) } }
