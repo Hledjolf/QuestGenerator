@@ -1481,6 +1481,9 @@ public final class Engine {
         for (String p : players) {
             Map<String, Object> m = payload(in, p);
             m.put("step", step);
+            // An operator advanced it (/quest advance): a playtest plan reads that as skipped, never passed.
+            String by = in.advancedBy().get(step);
+            if (complete && by != null) m.put("advanced_by", by.isEmpty() ? "operator" : by);
             host.news(new Host.News(complete ? Host.News.STEP_COMPLETED : Host.News.STEP_FAILED, p, m));
         }
     }
@@ -1494,6 +1497,7 @@ public final class Engine {
         for (String p : credited) {
             Map<String, Object> m = payload(in, p);
             if (!complete && in.failedWhy() != null) m.put("reason", in.failedWhy());
+            if (!in.advancedBy().isEmpty()) m.put("advanced", true);
             host.news(new Host.News(complete ? Host.News.QUEST_COMPLETED : Host.News.QUEST_FAILED, p, m));
         }
     }

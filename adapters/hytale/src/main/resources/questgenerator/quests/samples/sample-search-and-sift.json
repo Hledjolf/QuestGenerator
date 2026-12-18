@@ -11,8 +11,7 @@
     "with": [
       "Hledjolf:CustomAffordances"
     ],
-    "order": 1,
-    "plan": "questgenerator-cleanup-20261213"
+    "order": 1
   },
   "zone": 1,
   "band": "errand",
@@ -125,6 +124,7 @@
             },
             "verb": "search"
           },
+          "within": 0,
           "show": "questgenerator.sample.15.heard.show",
           "hint": "questgenerator.sample.15.heard.hint"
         }
@@ -159,6 +159,7 @@
             },
             "verb": "search"
           },
+          "within": 0,
           "show": "questgenerator.sample.15.empty.show",
           "hint": "questgenerator.sample.15.empty.hint"
         }

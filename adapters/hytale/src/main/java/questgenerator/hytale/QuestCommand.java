@@ -142,13 +142,17 @@ final class QuestCommand extends AbstractAsyncCommand {
                 out.add(plugin.reload());
             }
             case "track" -> track(engine, args, operator, me, out);
-            case "step" -> {
-                if (args.size() != 4) { out.add("Usage: /quest step <player> <quest> <step>"); return; }
-                step(engine, args.get(1), args.get(2), args.get(3), me, out);
+            case "advance", "step" -> {
+                if (args.size() < 3 || args.size() > 4) { out.add("Usage: /quest " + first + " <player> <quest> [step]"); return; }
+                advance(engine, args.get(1), args.get(2), args.size() > 3 ? args.get(3) : null, me, out);
             }
             case "reissue" -> {
                 if (args.size() < 3 || args.size() > 4) { out.add("Usage: /quest reissue <player> <quest> [item]"); return; }
                 reissue(engine, args.get(1), args.get(2), args.size() > 3 ? args.get(3) : null, me, out);
+            }
+            case "creatures" -> {
+                if (args.size() > 2) { out.add("Usage: /quest creatures [role]"); return; }
+                out.addAll(CreatureList.lines(HytaleHost.creatures, CreatureList.roles(), args.size() > 1 ? args.get(1) : null, HytaleHost::inNpcGroup));
             }
             default -> usage(out);
         }
@@ -331,18 +335,23 @@ final class QuestCommand extends AbstractAsyncCommand {
         return null;
     }
 
-    /** operators.md: carries a run on, for one whose block was lost ({@code if_lost: complete}) or any other stuck step. */
-    private void step(Engine engine, String who, String given, String stepId, String me, List<String> out) {
+    /**
+     * operators.md: advances a run past a stuck step, as if its objectives were met: one whose block was lost
+     * ({@code if_lost: complete}) or any other. With no step, the one active step.
+     */
+    private void advance(Engine engine, String who, String given, String stepId, String me, List<String> out) {
         Instance in = runOf(engine, who, given, out);
         if (in == null) return;
-        String why = in.operatorStep(stepId);
-        if (why != null) {
-            out.add("Can't carry on " + in.quest.fullId() + " for " + who + ": " + why + ".");
+        String operator = QuestGeneratorPlugin.actor(me);
+        questgenerator.run.Progress.Advanced a = questgenerator.run.Progress.advance(in, stepId, operator);
+        if (!a.ok()) {
+            out.add("Can't advance " + in.quest.fullId() + " for " + who + ": " + a.refusal() + ".");
             return;
         }
-        plugin.questLog("operator " + QuestGeneratorPlugin.actor(me) + " completed step " + stepId + " of " + in.quest.fullId() + " #" + in.id + " for " + who);
+        plugin.questLog("operator " + operator + " advanced step " + a.step() + " of " + in.quest.fullId() + " #" + in.id + " for " + who);
         plugin.save();
-        out.add("Completed step " + stepId + " of " + in.quest.fullId() + " for " + who + ".");
+        out.add("Advanced step " + a.step() + " of " + in.quest.fullId() + " for " + who
+                + (a.questCompleted() ? ": the quest is complete." : a.started().isEmpty() ? "." : "; started: " + String.join(", ", a.started()) + "."));
     }
 
     /** operators.md: a lost quest item again, through Generous Operator, as the player's "I lost my ..." does but without looking first. */

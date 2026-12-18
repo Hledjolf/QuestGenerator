@@ -30,7 +30,7 @@ public final class QuestLogWindow {
     /** Every document the window uses (the plugin checks they're in the jar). */
     public static final List<String> DOCUMENTS = List.of(DOC, LIST_ROW, LIST_HEADING, NOTE_ROW, STEP_HEAD, LINE_ROW, DONE_ROW, DIM_ROW, START_ROW);
 
-    public enum Tab { ACTIVE, OFFERED, COMPLETED, NOTICED, QUESTS, SHOWCASE, PLAYTESTS }
+    public enum Tab { ACTIVE, OFFERED, COMPLETED, NOTICED, QUESTS, SHOWCASE, PLAYTESTS, OPS }
 
     /**
      * A quest the player can start or accept from the log.
@@ -121,7 +121,20 @@ public final class QuestLogWindow {
      * @param hints whether hints are shown (QuestHints)
      */
     public record Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
-            List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase, List<Offer> playtests) {
+            List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase, List<Offer> playtests, List<Offer> opPlaytests,
+            Function<String, List<String>> supports) {
+        /**
+         * @param opPlaytests the Op Playtests tab (operators only)
+         * @param supports    the titles of the playtest plans a quest supports, from the test server's index
+         */
+        public Data {
+            supports = supports == null ? q -> List.of() : supports;
+        }
+
+        public Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
+                List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase, List<Offer> playtests) {
+            this(active, completed, noticed, words, hints, offers, offered, tracking, showcase, playtests, List.of(), null);
+        }
         public Data(List<QuestLog.Entry> active, List<QuestLog.Entry> completed, List<String> noticed, Function<String, String> words, boolean hints,
                 List<Offer> offers, List<Offer> offered, Tracking tracking, List<Offer> showcase) {
             this(active, completed, noticed, words, hints, offers, offered, tracking, showcase, List.of());
@@ -156,6 +169,10 @@ public final class QuestLogWindow {
     private String sure;
     private final java.util.EnumSet<Tab> hidden = java.util.EnumSet.noneOf(Tab.class);
     private boolean hideEmpty;
+    /** Groups folded or opened by the player, by tab and group; a group not in it is shut unless the chosen quest is in it. */
+    private final Map<String, Boolean> folded = new java.util.HashMap<>();
+    /** Whether each group was drawn shut, by tab and group: a fold turns that round. */
+    private final Map<String, Boolean> drawnShut = new java.util.HashMap<>();
 
     /**
      * A pack's own log (its command root, operators.md): the tabs with nothing of the pack's in them (Showcase, Server
@@ -172,6 +189,7 @@ public final class QuestLogWindow {
         hidden.clear();
         if (d.showcase().isEmpty()) hidden.add(Tab.SHOWCASE);
         if (d.playtests().isEmpty()) hidden.add(Tab.PLAYTESTS);
+        if (d.opPlaytests().isEmpty()) hidden.add(Tab.OPS);
         if (hideEmpty) {
             if (d.offers().isEmpty()) hidden.add(Tab.QUESTS);
             if (d.offered().isEmpty()) hidden.add(Tab.OFFERED);
@@ -205,7 +223,10 @@ public final class QuestLogWindow {
     /** The first draw: the bindings that stay, and the whole window. */
     public synchronized UiOps open() {
         UiOps ops = new UiOps();
-        for (Tab t : Tab.values()) ops.bind("#Tab" + cap(t), "Activating", Map.of("Action", "tab", "Tab", t.name()));
+        for (Tab t : Tab.values()) {
+            ops.bind("#Tab" + cap(t), "Activating", Map.of("Action", "tab", "Tab", t.name()));
+            ops.bind("#Tab2" + cap(t), "Activating", Map.of("Action", "tab", "Tab", t.name()));
+        }
         draw(ops, source.get());
         return ops;
     }
@@ -244,6 +265,10 @@ public final class QuestLogWindow {
                 notice = starter.lost(chosen, String.valueOf(data.get("Item")));
             }
             case "pick" -> chosen = String.valueOf(data.get("Quest"));
+            case "fold" -> {
+                String g = tab + "|" + data.get("Group");
+                folded.put(g, !drawnShut.getOrDefault(g, Boolean.TRUE));
+            }
             case "track" -> {
                 chosen = String.valueOf(data.get("Quest"));
                 notice = starter.track(chosen, "on".equals(String.valueOf(data.get("On"))));
@@ -285,9 +310,10 @@ public final class QuestLogWindow {
         for (QuestLog.Entry e : d.active()) {
             b.append(e.quest()).append('[');
             for (QuestLog.StepView s : e.steps()) b.append(s.id()).append(s.journal() == null ? "~" : "").append(',');
-            b.append(']').append(e.run()).append(e.lost());
+            b.append(']').append(e.run()).append(e.lost()).append(e.advancedBy());
         }
-        return b.append('|').append(d.completed().size()).append('|').append(d.showcase().size()).append('|').append(d.playtests().size()).toString();
+        return b.append('|').append(d.completed().size()).append('|').append(d.showcase().size()).append('|').append(d.playtests().size())
+                .append('|').append(d.opPlaytests().size()).toString();
     }
 
     /**
@@ -305,17 +331,14 @@ public final class QuestLogWindow {
     private void draw(UiOps ops, Data d) {
         drawnShape = shape(d);
         hideEmpty(d);
-        for (Tab t : Tab.values()) {
-            ops.set("#Tab" + cap(t) + ".Disabled", t == tab);
-            if (hideEmpty || t == Tab.SHOWCASE || t == Tab.PLAYTESTS) ops.visible("#Tab" + cap(t), !hidden.contains(t));
-        }
+        drawTabs(ops);
         ops.clear("#List");
         ops.clear("#Rows");
         if (tab == Tab.NOTICED) {
             drawNoticed(ops, d);
             return;
         }
-        if (tab == Tab.QUESTS || tab == Tab.OFFERED || tab == Tab.SHOWCASE || tab == Tab.PLAYTESTS) {
+        if (tab == Tab.QUESTS || tab == Tab.OFFERED || tab == Tab.SHOWCASE || tab == Tab.PLAYTESTS || tab == Tab.OPS) {
             drawOffers(ops, d, tab);
             return;
         }
@@ -347,8 +370,9 @@ public final class QuestLogWindow {
     }
 
     private void drawQuest(UiOps ops, Data d, QuestLog.Entry e) {
-        ops.text("#Heading", d.words().apply(e.title()) + (e.run() > 1 ? ", run " + e.run() : ""));
-        String meta = e.summary() == null ? "" : d.words().apply(e.summary());
+        ops.text("#Heading", d.words().apply(e.title()) + (e.run() > 1 ? ", run " + e.run() : "")
+                + (e.advancedBy() == null ? "" : " (a step was advanced by " + (e.advancedBy().isEmpty() ? "an operator" : e.advancedBy()) + ")"));
+        String meta = ((e.summary() == null ? "" : d.words().apply(e.summary())) + supportsText(d, e.quest())).strip();
         if (e.participants() > 1) meta += (meta.isEmpty() ? "" : "  ·  ") + "Shared with " + (e.participants() - 1) + (e.participants() == 2 ? " other" : " others");
         if ("complete".equals(e.state())) meta += (meta.isEmpty() ? "" : "  ·  ") + "Complete";
         if ("failed".equals(e.state())) meta += (meta.isEmpty() ? "" : "  ·  ") + "Failed";
@@ -446,7 +470,9 @@ public final class QuestLogWindow {
 
     private void drawOffers(UiOps ops, Data d, Tab which) {
         boolean accepting = which == Tab.OFFERED;
-        List<Offer> offers = accepting ? d.offered() : which == Tab.SHOWCASE ? d.showcase() : which == Tab.PLAYTESTS ? d.playtests() : d.offers();
+        List<Offer> offers = accepting ? d.offered() : which == Tab.SHOWCASE ? d.showcase() : which == Tab.PLAYTESTS ? d.playtests()
+                : which == Tab.OPS ? d.opPlaytests() : d.offers();
+        boolean folding = which == Tab.SHOWCASE || which == Tab.PLAYTESTS || which == Tab.OPS;
         Offer pick = null;
         for (Offer o : offers) {
             if (o.quest().equals(chosen)) pick = o;
@@ -455,12 +481,28 @@ public final class QuestLogWindow {
         chosen = pick == null ? null : pick.quest();
         int i = 0;
         String group = null;
+        boolean shut = false;
         for (Offer o : offers) {
             if (o.group() != null && !o.group().equals(group)) {
                 group = o.group();
-                ops.append("#List", LIST_HEADING);
-                ops.text("#List[" + i++ + "]", group);
+                if (folding && !questgenerator.run.Starts.PRIORITY_GROUP.equals(group)) {
+                    // A mod's group folds: shut at first unless the chosen quest is in it.
+                    String g = group;
+                    boolean hasPick = offers.stream().anyMatch(x -> g.equals(x.group()) && x.quest().equals(chosen));
+                    shut = folded.getOrDefault(which + "|" + g, !hasPick);
+                    drawnShut.put(which + "|" + g, shut);
+                    long n = offers.stream().filter(x -> g.equals(x.group())).count();
+                    String sel = "#List[" + i++ + "]";
+                    ops.append("#List", LIST_ROW);
+                    ops.text(sel + " #Label", (shut ? "+ " : "- ") + g + " (" + n + ")");
+                    ops.bind(sel + " #Button", "Activating", Map.of("Action", "fold", "Group", g));
+                } else {
+                    shut = false;
+                    ops.append("#List", LIST_HEADING);
+                    ops.text("#List[" + i++ + "]", group);
+                }
             }
+            if (shut) continue;
             String sel = "#List[" + i++ + "]";
             ops.append("#List", LIST_ROW);
             ops.text(sel + " #Label", d.words().apply(o.title()) + (o.with() == null ? "" : " (" + o.with() + ")"));
@@ -479,7 +521,8 @@ public final class QuestLogWindow {
         }
         ops.text("#Heading", d.words().apply(pick.title()));
         String played = playedText(pick);
-        ops.text("#Meta", (pick.summary() == null ? "" : d.words().apply(pick.summary())) + (played == null ? "" : "\n" + played) + (notice == null ? "" : "\n" + notice));
+        ops.text("#Meta", ((pick.summary() == null ? "" : d.words().apply(pick.summary())) + supportsText(d, pick.quest())).strip() + (played == null ? "" : "\n" + played)
+                + (notice == null ? "" : "\n" + notice));
         notice = null;
         if (pick.why() != null) {
             ops.append("#Rows", DIM_ROW);
@@ -499,7 +542,7 @@ public final class QuestLogWindow {
             if (b <= modes.size()) {
                 String m = modes.get(b - 1);
                 ops.text(sel + " #Label", m == null ? verb : verb + ": " + capital(m));
-                ops.bind(sel, "Activating", Map.of("Action", accepting ? "accept" : which == Tab.PLAYTESTS ? "again" : "start", "Quest", pick.quest(), "Mode", m == null ? "" : m));
+                ops.bind(sel, "Activating", Map.of("Action", accepting ? "accept" : which == Tab.PLAYTESTS || which == Tab.OPS ? "again" : "start", "Quest", pick.quest(), "Mode", m == null ? "" : m));
             } else if (b <= modes.size() + greyed.size()) {
                 // A mode coming later (3.7): shown greyed with its note, never startable.
                 String m = greyed.get(b - modes.size() - 1);
@@ -509,6 +552,39 @@ public final class QuestLogWindow {
                 ops.visible(sel, false);
             }
         }
+    }
+
+    /** "This quest supports PlaytestGamified test ...", a line for each plan the test server's index lists for it. */
+    static String supportsText(Data d, String quest) {
+        StringBuilder b = new StringBuilder();
+        for (String title : d.supports().apply(quest)) b.append("\nThis quest supports PlaytestGamified test \"").append(title).append('"');
+        return b.toString();
+    }
+
+    /** Each tab's width in the window, as Window.ui has it, with the gap after it. */
+    private static final Map<Tab, Integer> TAB_WIDTH = Map.of(Tab.ACTIVE, 116, Tab.OFFERED, 126, Tab.COMPLETED, 136, Tab.NOTICED, 126,
+            Tab.QUESTS, 166, Tab.SHOWCASE, 136, Tab.PLAYTESTS, 196, Tab.OPS, 166);
+    /** How wide a row of tabs may be before the rest go on a second row. */
+    static final int TAB_ROW = 1040;
+
+    /** The tabs shown, in order, on the first row while they fit and on the second after. */
+    private void drawTabs(UiOps ops) {
+        int used = 0;
+        boolean second = false;
+        for (Tab t : Tab.values()) {
+            boolean shown = !hidden.contains(t);
+            boolean row2 = false;
+            if (shown) {
+                used += TAB_WIDTH.get(t);
+                row2 = used > TAB_ROW;
+                second |= row2;
+            }
+            ops.set("#Tab" + cap(t) + ".Disabled", t == tab);
+            ops.set("#Tab2" + cap(t) + ".Disabled", t == tab);
+            ops.visible("#Tab" + cap(t), shown && !row2);
+            ops.visible("#Tab2" + cap(t), shown && row2);
+        }
+        ops.visible("#Tabs2", second);
     }
 
     /** The playtests tab's line about a quest: its plan, and how the player's last run of it went. */

@@ -1,6 +1,7 @@
 package questgenerator.run;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -102,6 +103,8 @@ public final class Instance {
      * for them; an operator carries the step on ({@link #operatorStep}).
      */
     private final Set<String> handedOff = new HashSet<>();
+    /** Steps an operator advanced, to the operator's name ("" when unknown), in order (saved). */
+    private final Map<String, String> advancedBy = new LinkedHashMap<>();
     /** When a {@code held} condition's run began, by condition pointer and subject. */
     private final Map<String, Long> heldSince = new HashMap<>();
     /** Steps whose requirement was true when last looked at. */
@@ -456,6 +459,7 @@ public final class Instance {
         if (!byOtherwise.isEmpty()) m.put("otherwise", plain(byOtherwise));
         if (!dropped.isEmpty()) m.put("dropped", plain(dropped));
         if (!handedOff.isEmpty()) m.put("handedOff", plain(handedOff));
+        if (!advancedBy.isEmpty()) m.put("advancedBy", plain(advancedBy));
         if (!paid.isEmpty()) m.put("paid", plain(paid));
         if (!paidBefore.isEmpty()) m.put("paidBefore", plain(paidBefore));
         if (!hadItems.isEmpty()) m.put("hadItems", plain(hadItems));
@@ -545,6 +549,7 @@ public final class Instance {
         in.byOtherwise.addAll(texts(m.get("otherwise")));
         in.dropped.addAll(texts(m.get("dropped")));
         in.handedOff.addAll(texts(m.get("handedOff")));
+        for (Map.Entry<String, Object> e : map(m, "advancedBy").entrySet()) in.advancedBy.put(e.getKey(), String.valueOf(e.getValue()));
         longs(map(m, "heldSince"), in.heldSince);
         in.reqWasTrue.addAll(texts(m.get("reqWasTrue")));
         // An active step with no activation time (an older save, or a step that's new): start its clock now.
@@ -1184,7 +1189,12 @@ public final class Instance {
                 return reached(o, e) ? 1 : 0;
             }
             case "kill" -> {
-                if (!causes(o, e) || !target(o, e)) return 0;
+                if (!causes(o, e) || !target(o, e)) {
+                    // Said in quests.log, so a creature that doesn't count can be told from one the game never reported.
+                    host.log(this, "kill of " + (e.id() == null ? "a creature with no role (gone before it was reported)" : e.id()) + " by " + player
+                            + " not counted for " + slot.key + ": " + (!causes(o, e) ? "not by " + String.join(" or ", o.ids("cause")) : "not the objective's target"));
+                    return 0;
+                }
                 return once(slot, e.ref()) ? 1 : 0;
             }
             case "damage" -> {
@@ -1521,21 +1531,112 @@ public final class Instance {
      * its own {@code on_complete} and rewards. Null when done, else why not, in words for the operator.
      */
     public String operatorStep(String stepId) {
+        return advance(stepId, null);
+    }
+
+    /**
+     * An operator completes an active step as if its objectives were met ({@code /quest advance}): its
+     * {@code on_complete} and rewards run, objectives that take items take nothing, a step waiting for an operator is
+     * carried on, and the steps that require it start. A shared quest moves on for everyone in it. The run remembers
+     * who advanced which step, and the step's news says so. Null when done, else why not.
+     *
+     * @param operator the operator's name, or null when it isn't known
+     */
+    public String advance(String given, String operator) {
+        String why = cantAdvance(given);
+        if (why != null) return why;
+        int slash = given.indexOf('/');
+        String stepId = slash < 0 ? given : given.substring(0, slash);
         Step s = quest.step(stepId);
-        if (!running()) return "the run has ended";
-        if (s == null) return "it has no step \"" + stepId + "\"";
-        if (steps.get(stepId) != StepState.ACTIVE) {
-            List<String> active = new ArrayList<>();
-            for (Step x : quest.steps()) {
-                if (steps.get(x.id()) == StepState.ACTIVE) active.add(x.id());
-            }
-            return "step \"" + stepId + "\" isn't active; only an active step can be carried on" + (active.isEmpty() ? "" : " (active: " + String.join(", ", active) + ")");
-        }
         handedOff.removeIf(k -> k.startsWith(stepId + "#") || k.startsWith(stepId + "/"));
-        host.log(this, "an operator completes step " + stepId);
-        completeStep(s, starter);
+        advancedBy.put(stepId, operator == null ? "" : operator);
+        host.log(this, (operator == null ? "an operator" : "operator " + operator) + " advances step " + given);
+        if (slash < 0) {
+            completeStep(s, starter);
+        } else {
+            Step.Option o = option(s, given.substring(slash + 1));
+            String ref = s.id() + "/" + o.id();
+            // The operator's option is taken for everyone in the run, and the step completes, as though it were met.
+            chosen.computeIfAbsent(ref, k -> new LinkedHashSet<>()).add(ALL);
+            host.log(this, "chosen: " + ref + " by " + (operator == null ? "an operator" : "operator " + operator));
+            if (o.journal() != null) {
+                for (String p : List.copyOf(participants)) engine.journal(this, p, o.journal());
+            }
+            closed.addAll(o.closes());
+            run(o.actions(), s.id(), starter, null);
+            giveRewards(o.rewards(), starter);
+            if (running() && steps.get(s.id()) == StepState.ACTIVE) {
+                for (Step.Option other : s.choices()) {
+                    if (other != o) closed.add(s.id() + "/" + other.id());
+                }
+                completeStep(s, starter);
+            }
+        }
         update();
         return null;
+    }
+
+    private static Step.Option option(Step s, String id) {
+        for (Step.Option o : s.choices()) {
+            if (o.id().equals(id)) return o;
+        }
+        return null;
+    }
+
+    /** The ids of a step's options, joined for an operator. */
+    private static String optionIds(Step s) {
+        List<String> ids = new ArrayList<>();
+        for (Step.Option o : s.choices()) ids.add(o.id());
+        return String.join(", ", ids);
+    }
+
+    /**
+     * Why an operator can't advance this step now, or null when they can. A choice step is named with the option to
+     * take, as {@code step/option}; without one it's refused, naming its options.
+     */
+    public String cantAdvance(String given) {
+        int slash = given.indexOf('/');
+        String stepId = slash < 0 ? given : given.substring(0, slash);
+        String optionId = slash < 0 ? null : given.substring(slash + 1);
+        Step s = quest.step(stepId);
+        if (!running()) return "the run has ended";
+        if (quest.retired()) return "the quest is retired";
+        List<String> dormant = engine.dormant(quest.fullId());
+        if (!dormant.isEmpty()) return "the quest is dormant (" + String.join(", ", dormant) + ")";
+        if (s == null) return "it has no step \"" + stepId + "\"" + activeNamed();
+        if (steps.get(stepId) == StepState.FAILED) return "step \"" + stepId + "\" has failed" + activeNamed();
+        if (s.isTerminal()) return "step \"" + stepId + "\" ends the quest" + activeNamed();
+        if (steps.get(stepId) != StepState.ACTIVE) return "step \"" + stepId + "\" isn't active; only an active step can be advanced" + activeNamed();
+        if (s.choices().isEmpty()) {
+            return optionId == null ? null : "step \"" + stepId + "\" isn't a choice; name it without an option";
+        }
+        // What comes after a choice asks which option was taken: completing it with none would leave the quest stuck.
+        if (optionId == null) {
+            return "step \"" + stepId + "\" is a choice (" + optionIds(s) + "): name the option, as " + stepId + "/" + s.choices().get(0).id();
+        }
+        Step.Option o = option(s, optionId);
+        if (o == null) return "step \"" + stepId + "\" has no option \"" + optionId + "\" (options: " + optionIds(s) + ")";
+        if (closed.contains(stepId + "/" + optionId)) return "option \"" + optionId + "\" of step \"" + stepId + "\" is closed";
+        return null;
+    }
+
+    /** The active steps an operator could advance, in the quest's order. */
+    public List<String> advanceable() {
+        List<String> out = new ArrayList<>();
+        for (Step x : quest.steps()) {
+            if (steps.get(x.id()) == StepState.ACTIVE && !x.isTerminal()) out.add(x.id());
+        }
+        return out;
+    }
+
+    private String activeNamed() {
+        List<String> active = advanceable();
+        return active.isEmpty() ? "" : " (active: " + String.join(", ", active) + ")";
+    }
+
+    /** Who advanced each step of this run ({@code /quest advance}): step id to the operator's name ("" when unknown). */
+    public Map<String, String> advancedBy() {
+        return Collections.unmodifiableMap(advancedBy);
     }
 
     /** Whether some participant hasn't met this objective yet. */

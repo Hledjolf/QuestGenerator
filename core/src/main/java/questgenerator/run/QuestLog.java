@@ -121,17 +121,26 @@ public final class QuestLog {
      * @param run     which of the player's runs of the quest it is, from 1; 0 when it isn't running, or is a test
      * @param lost    the quest items the player lost and could have again
      * @param over    whether the player may start it over
+     * @param advancedBy who advanced a step of this run ({@code /quest advance}): the first operator's name, "" when
+     *                not known, or null when no step was advanced
      */
     public record Entry(String quest, String mod, String title, String summary, String state, List<StepView> steps,
-            List<String> history, long endedAt, int participants, long timeLeft, long run, List<Director.Lost> lost, boolean over) {
+            List<String> history, long endedAt, int participants, long timeLeft, long run, List<Director.Lost> lost, boolean over,
+            String advancedBy) {
         public Entry(String quest, String mod, String title, String summary, String state, List<StepView> steps,
                 List<String> history, long endedAt, int participants) {
-            this(quest, mod, title, summary, state, steps, history, endedAt, participants, -1, 0, List.of(), false);
+            this(quest, mod, title, summary, state, steps, history, endedAt, participants, -1, 0, List.of(), false, null);
+        }
+
+        public Entry(String quest, String mod, String title, String summary, String state, List<StepView> steps,
+                List<String> history, long endedAt, int participants, long timeLeft, long run, List<Director.Lost> lost, boolean over) {
+            this(quest, mod, title, summary, state, steps, history, endedAt, participants, timeLeft, run, lost, over, null);
         }
 
         Entry of(Engine e, Instance in, String player) {
             return new Entry(quest, mod, title, summary, state, steps, history, endedAt, participants, in.questTimeLeft(), in.run,
-                    e.host().lost(in, player), Recover.canStartOver(e, in, player));
+                    e.host().lost(in, player), Recover.canStartOver(e, in, player),
+                    in.advancedBy().isEmpty() ? null : in.advancedBy().values().iterator().next());
         }
     }
 
@@ -196,6 +205,11 @@ public final class QuestLog {
             if (j.quest().equals(q.fullId()) && j.instance() == run) history.add(j.key());
         }
         return new Entry(q.fullId(), q.mod(), q.title(), q.summary(), state, steps, history, endedAt, participants);
+    }
+
+    /** What the quest log shows under an active step, for the player (the operators' view, {@link Progress}). */
+    static List<Line> stepLines(Engine e, Instance in, Step s, String player) {
+        return lines(e, in, s, player);
     }
 
     /** The step's objective lines, then its open, visible options'. */

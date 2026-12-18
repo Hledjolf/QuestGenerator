@@ -1,5 +1,6 @@
 // QuestGenerator's Quest Log (release-1.0.md, "The Quest Log"), built like Generous Operator's window. Tabs on top
-// (Active, Offered, Completed, Noticed, Server quests, Showcase, Non-Op Playtests); on the left, the quests; on the right, the chosen quest: its summary, its steps
+// (Active, Offered, Completed, Noticed, Server quests, Showcase, Non-Op Playtests, Op Playtests; on two rows when they
+// don't fit); on the left, the quests; on the right, the chosen quest: its summary, its steps
 // with their objective lines, and its history. Rows are appended into #List and #Rows from the other documents
 // in this folder. A label that wraps never has a fixed height: it grows with its text.
 $C = "../Common.ui";
@@ -57,6 +58,58 @@ $C.@Container {
       $C.@SmallSecondaryTextButton #TabPlaytests {
         @Text = "Non-Op Playtests";
         @Anchor = (Width: 190, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #TabOps {
+        @Text = "Op Playtests";
+        @Anchor = (Width: 160, Right: 6);
+      }
+    }
+
+    // The second row: the same tabs again, hidden. The model shows on it the ones that don't fit on the first.
+    Group #Tabs2 {
+      LayoutMode: Left;
+      Anchor: (Height: 40, Bottom: 6);
+      Visible: false;
+
+      $C.@SmallSecondaryTextButton #Tab2Active {
+        @Text = "Active";
+        @Anchor = (Width: 110, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #Tab2Offered {
+        @Text = "Offered";
+        @Anchor = (Width: 120, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #Tab2Completed {
+        @Text = "Completed";
+        @Anchor = (Width: 130, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #Tab2Noticed {
+        @Text = "Noticed";
+        @Anchor = (Width: 120, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #Tab2Quests {
+        @Text = "Server quests";
+        @Anchor = (Width: 160, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #Tab2Showcase {
+        @Text = "Showcase";
+        @Anchor = (Width: 130, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #Tab2Playtests {
+        @Text = "Non-Op Playtests";
+        @Anchor = (Width: 190, Right: 6);
+      }
+
+      $C.@SmallSecondaryTextButton #Tab2Ops {
+        @Text = "Op Playtests";
+        @Anchor = (Width: 160, Right: 6);
       }
     }
 

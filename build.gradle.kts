@@ -3,7 +3,7 @@
 // The layout and the checks follow CommandDeck's (read as a pattern, not a dependency).
 plugins { base }
 
-val releaseVersion = "1.1.0"
+val releaseVersion = "1.2.0"
 // ---- Dev build version, the same block as the ecosystem's other mods. An unreleased build is
 // <releaseVersion>+dev.<commit count>, worked out from git when the build runs. The commit, whether it's dirty, and
 // the build time go in build.json inside the jar. Dirty means uncommitted changes to tracked files, other than the

@@ -127,7 +127,8 @@ final class Placing {
      * Where it stands (quest-format.md 6, opening). A place found by the map provider (a site, a prefab, a route's
      * end) or a fixed one is used as it is, on the floor at its own height: the ground's height is the top of the
      * column, which over a cave is its roof. A spot set a distance from somewhere follows the spawn rule: solid
-     * ground at about its own height, else the surface. A buried one goes two blocks under its floor.
+     * ground at about its own height, else the surface; one with a height (a y offset) exactly where it says. A buried
+     * one goes two blocks under its floor.
      */
     private static boolean placedAt(Instance in, String world, int x, int y, int z) {
         String here = BLOCK_PREFIX + new Pos(world, x, y, z).text() + "|";
@@ -140,6 +141,10 @@ final class Placing {
     private int height(Instance in, Node n, Pos at, String world, int x, int z) {
         double ground = d.game.groundY(world, at.x(), at.z(), at.y());
         Node alias = in.aliasNode(n.text("at"));
+        // An offset with a height is taken as written (6.2): a stalactite hangs from the stone four blocks up, in the air.
+        if (alias != null && alias.fields().get("offset") != null && Things.offset(alias)[1] != 0 && !n.flag("bury")) {
+            return (int) Math.floor(at.y());
+        }
         String anchor = alias == null ? null : alias.text("anchor");
         boolean found = alias == null || "route".equals(alias.type()) || anchor != null && List.of("site", "prefab", "nearest", "place").contains(anchor);
         int[] floor = n.flag("bury") && !found ? null : d.game.floorNear(world, x, (int) Math.floor(at.y()), z);

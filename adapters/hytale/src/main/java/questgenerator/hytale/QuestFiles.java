@@ -96,6 +96,48 @@ final class QuestFiles {
         return out;
     }
 
+    /** Where a mod's playtest plans are in its jar: {@code playtest/<plan id>.md}. */
+    static final String PLANS = "playtest/";
+
+    /** Every plugin's playtest plans now, as {@code <mod>/<plan id>}. A plan that was played leaves the jar. */
+    static java.util.Set<String> plans() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (PluginBase p : PluginManager.get().getPlugins()) {
+            if (!(p instanceof JavaPlugin jp) || jp.getFile() == null) continue;
+            String mod = p.getIdentifier().toString();
+            if (Files.isDirectory(jp.getFile())) {
+                try (Stream<Path> list = Files.list(jp.getFile().resolve(PLANS))) {
+                    list.forEach(f -> {
+                        String plan = planId(PLANS + f.getFileName());
+                        if (plan != null) out.add(mod + "/" + plan);
+                    });
+                } catch (IOException e) {
+                    // No playtest folder: no plans.
+                }
+                continue;
+            }
+            if (!Files.isRegularFile(jp.getFile())) continue;
+            try (ZipFile zf = new ZipFile(jp.getFile().toFile())) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    String name = en.nextElement().getName();
+                    String plan = planId(name);
+                    if (plan != null) out.add(mod + "/" + plan);
+                }
+            } catch (IOException e) {
+                // Unreadable here means unreadable for its quests too, and that's told there.
+            }
+        }
+        return out;
+    }
+
+    /** {@code playtest/<id>.md} to its id; null for anything else (a subfolder, another file). */
+    static String planId(String entry) {
+        if (!entry.startsWith(PLANS) || !entry.endsWith(".md")) return null;
+        String id = entry.substring(PLANS.length(), entry.length() - 3);
+        return id.isEmpty() || id.contains("/") ? null : id;
+    }
+
     /** Loads one mod's files through the core: checked, with the game's translations for {@code missing_text}. */
     static ModContent load(Found f) {
         return ContentLoader.load(f.mod(), f.files(), LOOKUPS);

@@ -141,28 +141,7 @@
         "quarry": {
           "match": [
             {
-              "tag": "hytale:group=Prey"
-            },
-            {
-              "tag": "hytale:group=PreyBig"
-            },
-            {
-              "tag": "hytale:group=Critters"
-            },
-            {
-              "tag": "hytale:group=Vermin"
-            },
-            {
-              "tag": "hytale:group=Predators"
-            },
-            {
-              "tag": "hytale:group=PredatorsBig"
-            },
-            {
-              "tag": "hytale:group=Birds"
-            },
-            {
-              "tag": "hytale:group=Undead"
+              "tag": "hytale:creature"
             }
           ]
         }

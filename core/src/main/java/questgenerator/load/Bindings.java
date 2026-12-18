@@ -121,6 +121,20 @@ final class Bindings {
                         });
             }
         }
+        // Any wild creature (<game>:creature) is a list of NPC roles: it matches nothing on an item or a block.
+        String creature = b.game() + ":" + Creatures.TAG;
+        for (Map.Entry<String, Binding.ThingBinding> e : b.things().entrySet()) {
+            Quest.Thing t = q.things().get(e.getKey());
+            for (Binding.Match m : e.getValue().match() == null ? List.<Binding.Match>of() : e.getValue().match()) {
+                if (m.tag() == null) continue;
+                String where = Ctx.child(Ctx.child(b.pointer(), "things"), e.getKey());
+                if (m.tag().equals(creature) && t != null && !"npc".equals(t.kind())) {
+                    r.refuse(Problem.INVALID, where, "\"" + creature + "\" is any wild creature, for an npc thing; \"" + e.getKey() + "\" is a " + t.kind() + " thing");
+                } else if (m.tag().equals(creature + "s") || m.tag().equals(Creatures.TAG)) {
+                    r.warn(Problem.INVALID, where, "\"" + m.tag() + "\" is no tag, so it matches nothing; any wild creature is \"" + creature + "\"");
+                }
+            }
+        }
         for (Quest.Thing t : q.things().values()) {
             if (!b.things().containsKey(t.name())) {
                 r.refuse(Problem.UNBOUND_THING, Ctx.child(b.pointer(), "things"), "the " + b.game() + " binding doesn't bind \"" + t.name() + "\"");

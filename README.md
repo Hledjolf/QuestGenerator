@@ -6,7 +6,7 @@ Quests are data files. A mod ships them, or an operator builds them in the game 
 
 ## Requirements
 
-- A Hytale server (or singleplayer), **0.8.1** (Update 8). QuestGenerator 1.0.x is for 0.7.7.
+- A Hytale server (or singleplayer), **0.8.3** (Update 8). QuestGenerator 1.0.x is for 0.7.7.
 - **CommandDeck 1.4.1** or later (conditions, commands, loot rules and the event bus).
 - **Generous Operator 1.1.0** or later (rewards and treasure chests).
 - **Mod Settings Manager 1.0.2** or later (settings).
@@ -25,7 +25,7 @@ Put the Quest Generator jar and its required mods in the server's `mods` folder 
 
 ## For mod authors
 
-Ship quests in your own mod as JSON files under `questgenerator/quests/` in your jar. Without Quest Generator installed they're never read, so there's no hard dependency. A pack that's only data can be an asset pack. Rewards are Generous Operator kits. Mods with their own mechanics can use the API in `questgenerator.api` (`QuestGeneratorApi`): read quest state, raise signals, start quests, register places, and supply the day's occasions.
+Ship quests in your own mod as JSON files under `questgenerator/quests/` in your jar. Without Quest Generator installed they're never read, so there's no hard dependency. A pack that's only data can be an asset pack. Rewards are Generous Operator kits. Mods with their own mechanics can use the API in `questgenerator.api` (`QuestGeneratorApi`): read quest state, raise signals, start quests, register places, supply the day's occasions, and (from 1.2) list a player's active quests and advance a stuck step for an operator's window (a choice step by one of its options).
 
 Each quest file is checked when it loads; a mistake refuses that quest, with a log line naming the file, the quest and the problem.
 
@@ -41,7 +41,7 @@ The plugin jar is written to `build/mods/`. `core/` is game-agnostic Java 17; `a
 
 ## Game APIs used
 
-**Hytale** (server 0.8.1). None of these is under `com.hypixel.hytale.builtin.*`:
+**Hytale** (server 0.8.3). None of these is under `com.hypixel.hytale.builtin.*`:
 - **Plugins and events:** `server.core.plugin` (`JavaPlugin`, `PluginManager`); `server.core.event.events` (`BootEvent`, `PlayerReadyEvent`, `PlayerDisconnectEvent`, `PlayerChatEvent`).
 - **ECS events:** `server.core.event.events.ecs` (`BreakBlockEvent`, `PlaceBlockEvent`, `UseBlockEvent.Post`, `UseEntityEvent.Post`, `CraftRecipeEvent.Post`, `InventoryChangeEvent`, `DiscoverZoneEvent.Display`).
 - **Damage and projectiles:** `server.core.modules.entity.damage` (`Damage`, `DamageCause`, `DamageEventSystem`, `KillFeedEvent`); `server.core.modules.projectile.event.ProjectileLaunchEvent`.

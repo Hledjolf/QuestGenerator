@@ -93,6 +93,8 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         // Generous Operator's quest-item slot: it has set up before us, since we require it.
         if (QuestItemSlot.register()) info("registered as Generous Operator's quest-item source");
         else getLogger().atWarning().log("[QuestGenerator] Generous Operator refused the quest-item source (not set up, or older than 1.1)");
+        // Its quest-progress slot (its Quests tab) is from 1.3; an older one simply isn't offered it.
+        if (QuestProgressSlot.register()) info("registered as Generous Operator's quest-progress source (its Quests tab)");
         // CommandDeck has set up before us too: quests' events on its bus, and conditions about quests in its library.
         bus = EventBus.register(this::info, this::warn);
         QuestConditions.register(this, this::warn);
@@ -184,6 +186,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
     protected void shutdown() {
         QuestGeneratorApi.withdraw();
         QuestItemSlot.unregister();
+        QuestProgressSlot.unregister();
         if (ticker != null) ticker.shutdownNow();
         if (director != null) director.stopping();
         for (String p : mirror.players()) mirror.clear(p);
@@ -327,8 +330,35 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         };
     }
 
+    /** The test server's playtest index, read with the quest files; null on a server that has none. */
+    private volatile questgenerator.run.PlaytestIndex playtestIndex;
+    /** Every plugin's playtest plans now, as {@code <mod>/<plan id>}; null before the first read. */
+    private volatile java.util.Set<String> shippedPlans;
+
+    /** Where Hal's Test Server's update writes the playtest index: the server's own folder. */
+    private Path playtestIndexFile() {
+        return getDataDirectory().toAbsolutePath().resolve("../../playtest-index.json").normalize();
+    }
+
+    /** Reads the playtest index, if the server has one (a test server); logs what it found. */
+    private void readPlaytestIndex() {
+        Path f = playtestIndexFile();
+        if (!Files.isRegularFile(f)) {
+            playtestIndex = null;
+            return;
+        }
+        try {
+            playtestIndex = questgenerator.run.PlaytestIndex.parse(Files.readString(f, StandardCharsets.UTF_8));
+            questLog("playtest index: " + playtestIndex.entries().size() + " quests in plans here (" + f.getFileName() + ")");
+        } catch (IOException | IllegalArgumentException e) {
+            playtestIndex = null;
+            warn("The playtest index " + f + " can't be read (" + e.getMessage() + "): the playtest tabs list what they would without one.");
+        }
+    }
+
     /** Reads and checks every mod's quest files. Not on the world thread. */
     private List<ModContent> read() {
+        readPlaytestIndex();
         List<ModContent> out = new ArrayList<>();
         List<String> ids = new ArrayList<>();
         int bad = 0;
@@ -336,6 +366,13 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         List<QuestFiles.Found> found = QuestFiles.find(getDataDirectory(), this::warn, this::questLog);
         // The constructor's templates are sidecars too (any mod's questgenerator.templates files).
         if (constructors != null) constructors.setTemplates(Constructors.readTemplates(found, this::warn));
+        // Which roles are wild creatures (hytale:creature): every mod's creatures/*.json, added up.
+        java.util.Map<String, java.util.Map<String, String>> byMod = new java.util.LinkedHashMap<>();
+        for (QuestFiles.Found f : found) byMod.put(f.mod(), f.files());
+        questgenerator.load.Creatures cr = questgenerator.load.Creatures.read(HytaleHost.GAME, byMod, this::warn);
+        HytaleHost.creatures = cr;
+        shippedPlans = QuestFiles.plans();
+        questLog("creatures: " + CreatureList.summary(cr) + CreatureList.counted(cr));
         for (QuestFiles.Found f : found) {
             ModContent c = QuestFiles.load(f);
             out.add(c);
@@ -775,7 +812,8 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             return new QuestLogWindow.Data(QuestLog.active(e, player), QuestLog.completed(e, player), QuestLog.noticed(e, player),
                     key -> HytaleHost.translateFor(player, key), director.hintsOn(player), offers(st.serverQuests(questIds(), player)), offers(st.offered(player)),
                     new QuestLogWindow.Tracking(java.util.Set.copyOf(tracker.tracked(player)), tracker.count(player), mirror.broken() ? 0 : tracker.most()),
-                    offers(st.showcase(questIds(), player, null)), offers(st.playtests(questIds(), player)));
+                    offers(st.showcase(questIds(), player, null)), offers(st.playtests(questIds(), player)), offers(st.opPlaytests(player)),
+                    supports());
         }), new QuestLogWindow.Starter() {
             @Override
             public String start(String quest, String mode) {
@@ -837,7 +875,14 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
 
     /** The core's rules for starting quests from the Quest Log. */
     private Starts starts(Engine e) {
-        return new Starts(e, QuestCommand::operator, HytaleHost::translateFor);
+        java.util.Set<String> plans = shippedPlans;
+        return new Starts(e, QuestCommand::operator, HytaleHost::translateFor, playtestIndex).withPlans((mod, plan) -> plans == null || plans.contains(mod + "/" + plan));
+    }
+
+    /** The plans a quest supports, by title, from the playtest index (none without one). */
+    private java.util.function.Function<String, List<String>> supports() {
+        questgenerator.run.PlaytestIndex index = playtestIndex;
+        return index == null ? q -> List.of() : index::titles;
     }
 
     /** The core's offers, as the window draws them. */

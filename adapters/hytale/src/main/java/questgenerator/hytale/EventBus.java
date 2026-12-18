@@ -56,12 +56,17 @@ final class EventBus {
     private static final String COMMON = "\"player\":{\"type\":\"string\"},\"quest\":{\"type\":\"string\"},\"instance\":{\"type\":\"integer\"},\"run\":{\"type\":\"integer\"},"
             + "\"mode\":{\"type\":\"string\"},\"showcase\":{\"enum\":[\"first\",\"whats_new\",\"integration\"]},\"with\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"test\":{\"type\":\"boolean\"}";
 
-    /** Each type's description, and its payload's schema. */
+    /** Each type's description, and its payload's schema. An operator's advance adds {@code advanced_by} to a step, {@code advanced} to its quest. */
     static final Map<String, String[]> TYPES = Map.of(
-            News.STEP_COMPLETED, new String[] {"A quest step was completed, for one player it counts for", schema(",\"step\":{\"type\":\"string\"}", ",\"step\"")},
+            News.STEP_COMPLETED, new String[] {"A quest step was completed, for one player it counts for",
+                    schema(",\"step\":{\"type\":\"string\"},\"advanced_by\":{\"type\":\"string\"}", ",\"step\"")},
             News.STEP_FAILED, new String[] {"A quest step failed, for one player it counts for", schema(",\"step\":{\"type\":\"string\"}", ",\"step\"")},
-            News.QUEST_COMPLETED, new String[] {"A quest was completed, for one player in it", schema("", "")},
-            News.QUEST_FAILED, new String[] {"A quest failed or was stopped, for one player in it", schema(",\"reason\":{\"type\":\"string\"}", "")});
+            News.QUEST_COMPLETED, new String[] {"A quest was completed, for one player in it", schema(",\"advanced\":{\"type\":\"boolean\"}", "")},
+            News.QUEST_FAILED, new String[] {"A quest failed or was stopped, for one player in it",
+                    schema(",\"reason\":{\"type\":\"string\"},\"advanced\":{\"type\":\"boolean\"}", "")});
+
+    /** The event types' version: 1.2.0 added the advance fields. */
+    static final String TYPES_VERSION = "1.2.0";
 
     private static String schema(String more, String required) {
         return "{\"type\":\"object\",\"properties\":{" + COMMON + more + "},\"required\":[\"player\",\"quest\",\"instance\"" + required + "],\"additionalProperties\":false}";
@@ -76,7 +81,7 @@ final class EventBus {
                 return null;
             }
             for (Map.Entry<String, String[]> t : TYPES.entrySet()) {
-                Registered r = e.registerEventType(new EventTypeRegistration(t.getKey(), OWNER, t.getValue()[1], t.getValue()[0], "1.1.0"));
+                Registered r = e.registerEventType(new EventTypeRegistration(t.getKey(), OWNER, t.getValue()[1], t.getValue()[0], TYPES_VERSION));
                 if (!r.ok()) warn.accept("CommandDeck refused the event type " + t.getKey() + ": " + r.reason());
             }
             info.accept("quest events go on CommandDeck's event bus (events " + e.apiVersion() + ").");

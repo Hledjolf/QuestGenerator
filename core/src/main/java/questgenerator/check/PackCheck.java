@@ -88,6 +88,8 @@ public final class PackCheck {
     public static final String BAD_TEMPLATE = "template";
     public static final String BAD_COMMANDS = "commands";
     public static final String BAD_OVERRIDE = "override";
+    /** A creature file ({@code creatures/*.json}) that doesn't read. */
+    public static final String BAD_CREATURES = "creatures";
     public static final String SHOWCASE_LASTING = "showcase_lasting";
     public static final String SHOWCASE_TEXT = "showcase_text";
     public static final String SHOWCASE_NO_HINT = "showcase_no_hint";
@@ -225,9 +227,15 @@ public final class PackCheck {
                     } catch (IllegalArgumentException e) {
                         add(Level.ERROR, BAD_TEMPLATE, file, "", "", e.getMessage());
                     }
+                } else if (questgenerator.load.Creatures.FORMAT.equals(format)) {
+                    if (!file.startsWith(questgenerator.load.Creatures.DIR)) {
+                        add(Level.ERROR, BAD_CREATURES, file, "", "", "a creature file is read only from " + questgenerator.load.Creatures.DIR + ", so this one is left out");
+                    }
+                    for (String p : questgenerator.load.Creatures.problems(text)) add(Level.ERROR, BAD_CREATURES, file, "", "", p);
                 } else {
                     add(Level.WARNING, Problem.INVALID, file, "", "/format", (format == null ? "this file has no \"format\"" : "\"" + format + "\" isn't one of QuestGenerator's formats")
-                            + ", so it's left out (quests: \"" + ContentLoader.FORMAT + "\"; templates: \"" + Template.FORMAT + "\")");
+                            + ", so it's left out (quests: \"" + ContentLoader.FORMAT + "\"; templates: \"" + Template.FORMAT + "\"; creatures: \""
+                            + questgenerator.load.Creatures.FORMAT + "\")");
                 }
             }
             return List.copyOf(templates.keySet());

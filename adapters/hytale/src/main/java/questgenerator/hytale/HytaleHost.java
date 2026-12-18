@@ -429,7 +429,17 @@ final class HytaleHost implements Game {
         return tagged(gameId, tag);
     }
 
+    /** This game's name in bindings and data files. */
+    static final String GAME = "hytale";
+
+    /** Which roles are wild creatures, from every mod's creature files; read at boot and on reload. */
+    static volatile questgenerator.load.Creatures creatures = questgenerator.load.Creatures.none(GAME);
+
+    /** The tag for any wild creature: {@code hytale:creature}. */
+    static final String CREATURE = GAME + ":" + questgenerator.load.Creatures.TAG;
+
     static boolean tagged(String gameId, String tag) {
+        if (tag.equals(CREATURE)) return creatures.covers(gameId, HytaleHost::inNpcGroup);
         if (tag.startsWith("hytale:group=")) return inNpcGroup(gameId, tag.substring("hytale:group=".length()));
         // CommandDeck's item and block tag registries first, asked when matching: another mod's tags
         // (calendarseasons:harvest_crops) are registered at its BootEvent, after our quests load.

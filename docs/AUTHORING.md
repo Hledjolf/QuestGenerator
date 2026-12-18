@@ -59,6 +59,17 @@ A quest names its items, blocks and NPCs by your own local names (`logs`, `torch
 
 `kind` is `item` (one item), `items` (any of a set), `block`, or `npc`. A thing with no binding for the game makes the quest **dormant** there: it loads, but it's never offered.
 
+**Any wild creature** (from 1.2): `{ "match": [ { "tag": "hytale:creature" } ] }` on an `npc` thing is every animal and monster: the wild NPC groups, and the wild roles Hytale puts in no group (the lobster, crab, bat, ghoul, wraith and others). Townsfolk, merchants, temple NPCs and tamed animals are left out. `/quest creatures` lists what it covers on a server, and `/quest creatures Lobster` says whether one role counts and why.
+
+The list is data, `questgenerator/creatures/hytale.json` in QuestGenerator's jar. Your mod adds its own monsters with a file of its own at `questgenerator/creatures/<name>.json`:
+
+```json
+{ "format": "questgenerator.creatures", "format_version": "1.0", "game": "hytale",
+  "groups": [ "MyMod_Beasts" ], "roles": [ "MyMod_Ogre", "MyMod_Imp_*" ], "leave_out": [ "MyMod_Pet_*" ] }
+```
+
+`groups` are Hytale NPC groups, `roles` are role ids, and `*` stands for any run of characters. Every mod's files add up, and a role any file leaves out never counts.
+
 ## 5. Your first quest
 
 `examples/minimal/` is the smallest useful quest: collect five logs. It's offered in the Quest Log's **Offered** tab, and it ends with a message. Read it beside `quest-format.md` sections 3 and 7.
@@ -136,7 +147,7 @@ Operators can build quests in the game with `/quest construct`, from templates. 
 
 **A showcase quest** is a short quest through your mod's own features, with `"showcase": { "kind": "first" }`, or `{ "kind": "whats_new", "version": "1.1.0" }` for a new version's, or `{ "kind": "integration", "with": ["<mod id>"] }` for what your mod does together with another (`quest-format.md` 3.8). An integration quest can't be started until every mod in `with` is installed. Players find every mod's in the Quest Log's Showcase tab, when the server's "Showcase quests" setting is on; it's off by default, and a server can turn it on for your mod alone. Give each objective a hint, leave nothing in the world when it ends (`despawn` what you spawn, in `cleanup`), and keep its rewards small.
 
-**For mods with code:** QuestGenerator tells CommandDeck's event bus (CommandDeck 1.4) when a step or a quest ends for a player: `questgenerator.step_completed`, `step_failed`, `quest_completed` and `quest_failed`. And any mod's conditions can ask where a player stands: `{ "type": "questgenerator.quest", "quest": "<mod id>/<quest id>", "is": "active" }` and `{ "type": "questgenerator.step", "quest": "<mod id>/<quest id>", "step": "<step id>", "is": "complete" }`.
+**For mods with code:** QuestGenerator tells CommandDeck's event bus (CommandDeck 1.4) when a step or a quest ends for a player: `questgenerator.step_completed`, `step_failed`, `quest_completed` and `quest_failed`. From 1.2, a step an operator moved on (`/quest advance`) carries `advanced_by`, the operator's name, and the end of its quest carries `advanced: true`. And any mod's conditions can ask where a player stands: `{ "type": "questgenerator.quest", "quest": "<mod id>/<quest id>", "is": "active" }` and `{ "type": "questgenerator.step", "quest": "<mod id>/<quest id>", "step": "<step id>", "is": "complete" }`.
 
 ## 12. Checking your work
 
@@ -205,7 +216,7 @@ Each of these needs its engine in `engines`. Without that mod, the quest is dorm
 ```
 
 - **`credit` says who it counts for.** The default, `player`, is the event's own `player` or `actor` field. Many events name no player: use `participants`, or `nearest` (within 16 blocks).
-- **`match` takes** plain values, `"{player}"`, `"{owner}"` (anything that player staged) or an alias's position.
+- **`match` takes** plain values, `"{player}"`, `"{owner}"` (anything that player staged) or an alias's position. An alias's position matches within `within` blocks, 1 by default: when the alias is the block itself (a barrel to search), write `"within": 0`, or a block beside it counts too.
 
 ### Asking another mod to do something
 

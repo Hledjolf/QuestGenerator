@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 (2026-12-17), Hytale 0.8.3
+
+- **For Hytale 0.8.3.**
+- `place_block` at a location with a height in its offset (`[0, 4, 0]`) puts the block exactly there, in the air if that's where it is, as the format always said; an offset without a height still stands it on the ground.
+- `quests.log` says when a kill doesn't count for a `kill` objective, and why.
+- On a test server with a playtest index (Hal's Test Server's): the Non-Op Playtests tab lists the quests in its plans, with what to test first at the top and the rest grouped by mod; a new Op Playtests tab, for operators, does the same for operators' and two-player plans; and a quest in a plan says so ("This quest supports PlaytestGamified test ..."). Without an index, the tabs work as in 1.1.
+- The Showcase and playtest tabs fold each mod's quests into a group you open with a click, and the tabs go on a second row when they don't fit.
+- For operators: `/quest advance <player> <quest> [step]` moves a stuck player past a step, as if they had done it (`/quest step` is another name for it, and now takes no step when only one is active). A step waiting for an operator can be advanced, and a choice takes the option named, as `fight/won`. The run remembers it, the Quest Log says "a step was advanced by ...", and the step's event says who (`advanced_by`), so a playtest reads it as skipped, not passed. The quest's own end says `advanced: true`.
+- **Any wild creature:** a quest's NPC can be `hytale:creature`, every animal and monster, the ones Hytale puts in no group (lobsters, crabs, bats, ghouls...) too, and not townsfolk, merchants or tamed animals. The list is data that any mod can add its own monsters to (`questgenerator/creatures/`). For operators, `/quest creatures` shows what counts.
+- Sample: Fight counts any wild creature, lobsters among them (they didn't count before).
+- Sample: Search and sift counts a search of its own barrel only, not of a block beside it.
+
 ## 1.1.0 (2026-12-14), Hytale 0.8.1
 
 - **For Hytale 0.8.1 (Update 8).** It doesn't load on 0.7.7; a 0.7.7 server keeps QuestGenerator 1.0.1.

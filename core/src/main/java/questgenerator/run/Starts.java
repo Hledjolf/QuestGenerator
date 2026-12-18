@@ -24,16 +24,34 @@ public final class Starts {
     private final Engine e;
     private final Predicate<String> operator;
     private final BiFunction<String, String, String> text;
+    private final PlaytestIndex index;
+    /** Whether a mod ships a plan now (mod, plan id); a played plan leaves its jar. */
+    private java.util.function.BiPredicate<String, String> shipped = (mod, plan) -> true;
 
     /**
      * @param operator whether a player is an operator
      * @param text     a text key in a player's language
      */
     public Starts(Engine e, Predicate<String> operator, BiFunction<String, String, String> text) {
+        this(e, operator, text, null);
+    }
+
+    /** @param index the test server's playtest index, or null on a server that isn't one */
+    public Starts(Engine e, Predicate<String> operator, BiFunction<String, String, String> text, PlaytestIndex index) {
         this.e = e;
         this.operator = operator;
         this.text = text;
+        this.index = index;
     }
+
+    /** Which plans the mods ship now: a quest's plan that isn't shipped isn't named in the playtests tab. */
+    public Starts withPlans(java.util.function.BiPredicate<String, String> shipped) {
+        this.shipped = shipped;
+        return this;
+    }
+
+    /** The heading over the priorities in a playtest tab. */
+    public static final String PRIORITY_GROUP = "Test these first";
 
     /**
      * A quest with Start, or why not; its modes, startable and greyed; where the list is by mod, the mod's name; and the
@@ -108,7 +126,86 @@ public final class Starts {
      */
     public List<Offer> playtests(Collection<String> ids, String player) {
         if (!e.host().playtests()) return List.of();
+        if (index != null) return fromIndex(player, false);
         return showcase(ids, player, Starts::testable, true);
+    }
+
+    /**
+     * The Op Playtests tab, for operators only: quests in the index's {@code operators} and {@code together} plans.
+     * Empty on a server without an index, and for a player who isn't an operator.
+     */
+    public List<Offer> opPlaytests(String player) {
+        if (!e.host().playtests() || index == null || !operator.test(player)) return List.of();
+        return fromIndex(player, true);
+    }
+
+    /** One line of a playtest tab from the index: a quest, the plans of this tab it's in, and why it's a priority. */
+    private record Indexed(Quest quest, PlaytestIndex.Entry entry, List<PlaytestIndex.Plan> plans, List<String> priority) {}
+
+    /** A playtest tab from the index: priorities first, then the catalog by mod (QuestGenerator's first), each by title. */
+    private List<Offer> fromIndex(String player, boolean operators) {
+        List<Indexed> all = new ArrayList<>();
+        for (PlaytestIndex.Entry en : index.entries()) {
+            Quest q = e.quest(en.quest());
+            if (q == null || q.silent() || q.retired()) continue;
+            List<PlaytestIndex.Plan> plans = new ArrayList<>();
+            List<String> priority = new ArrayList<>();
+            for (PlaytestIndex.Plan p : en.plans()) {
+                if (p.forOperators() != operators) continue;
+                plans.add(p);
+                for (String r : p.priority()) {
+                    if (!priority.contains(r)) priority.add(r);
+                }
+            }
+            if (!plans.isEmpty()) all.add(new Indexed(q, en, plans, priority));
+        }
+        all.sort(Comparator.<Indexed>comparingInt(x -> x.priority().isEmpty() ? 1 : 0)
+                .thenComparingInt(x -> !x.priority().isEmpty() || Director.OWN_MOD.equals(x.entry().mod()) ? 0 : 1)
+                .thenComparing(x -> x.priority().isEmpty() ? groupName(x.entry()) : "", String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(x -> text.apply(player, x.quest().title()), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(x -> x.quest().fullId()));
+        List<Offer> out = new ArrayList<>();
+        for (Indexed x : all) {
+            Quest q = x.quest();
+            String why = indexedWhy(q, player, operators);
+            Offer o = offer(q, why, player);
+            List<String> notes = new ArrayList<>(x.priority());
+            if (x.plans().stream().anyMatch(PlaytestIndex.Plan::together)) notes.add("for two players");
+            Played played = played(q, player);
+            out.add(new Offer(o.quest(), o.title(), o.summary(), o.why(), o.modes(), o.greyed(),
+                    x.priority().isEmpty() ? groupName(x.entry()) : PRIORITY_GROUP, notes.isEmpty() ? null : String.join(", ", notes), o.running(),
+                    new Played(x.plans().get(0).id(), played.state(), played.endedAt())));
+        }
+        return out;
+    }
+
+    private static String groupName(PlaytestIndex.Entry en) {
+        return en.modName() != null ? en.modName() : en.mod() != null ? modName(en.mod()) : "Other";
+    }
+
+    /** Why a quest in a playtest tab can't be started (again) here, or null. An operator starts any quest that isn't dormant. */
+    private String indexedWhy(Quest q, String player, boolean operators) {
+        if (operators) {
+            String why = dormant(q.fullId(), "Not available on this server: ");
+            if (why != null) return why;
+            List<String> needs = e.needs(q);
+            return needs.isEmpty() ? null : "Needs " + String.join(", ", needs) + ".";
+        }
+        List<String> needs = e.needs(q);
+        if (!needs.isEmpty()) return "Needs " + String.join(", ", needs) + ".";
+        if (q.isShared() || !q.availability().startsBy("offer")) return "An operator starts this one.";
+        return whyNotAgain(q.fullId(), player);
+    }
+
+    /** Whether a playtest tab lists a quest for this player: from the index when there is one. */
+    private boolean listedForTesting(Quest q, String player) {
+        if (index == null) return testable(q);
+        PlaytestIndex.Entry en = index.entry(q.fullId());
+        if (en == null || q.silent() || q.retired()) return false;
+        for (PlaytestIndex.Plan p : en.plans()) {
+            if (p.forOperators() ? operator.test(player) : testable(q) || operator.test(player)) return true;
+        }
+        return false;
     }
 
     private static boolean testable(Quest q) {
@@ -162,7 +259,9 @@ public final class Starts {
     private Played played(Quest q, String player) {
         Instance.State st = e.history(player).get(q.fullId());
         Long at = e.endedAt(q.fullId(), player);
-        return new Played(q.showcase().plan(), st == Instance.State.COMPLETE ? "complete" : st == Instance.State.FAILED ? "failed" : null, at == null ? 0 : at);
+        String plan = q.showcase() == null ? null : q.showcase().plan();
+        if (plan != null && !shipped.test(q.mod(), plan)) plan = null;
+        return new Played(plan, st == Instance.State.COMPLETE ? "complete" : st == Instance.State.FAILED ? "failed" : null, at == null ? 0 : at);
     }
 
     private String whyNotAgain(String id, String player) {
@@ -173,12 +272,13 @@ public final class Starts {
     /** Start, or Run again, in the playtests tab. */
     public Outcome again(String quest, String mode, String player, String playerName) {
         Quest q = e.quest(quest);
-        if (q == null || !e.host().playtests() || !testable(q)) return new Outcome("That quest isn't listed any more.", null);
+        if (q == null || !e.host().playtests() || !listedForTesting(q, player)) return new Outcome("That quest isn't listed any more.", null);
         if (on(quest, player)) return new Outcome(null, null);
-        String why = whyNotAgain(quest, player);
+        boolean byOperator = !testable(q) && operator.test(player);
+        String why = byOperator ? indexedWhy(q, player, true) : whyNotAgain(quest, player);
         if (why != null) return new Outcome(why, null);
         try {
-            e.start(quest, player, false, mode, null);
+            e.start(quest, q.isShared() ? null : player, false, mode, null);
             return new Outcome(null, "quest log: " + playerName + " started " + quest + " from the playtests tab" + (mode == null ? "" : " (" + mode + ")"));
         } catch (RuntimeException ex) {
             return new Outcome("Couldn't start it: " + ex.getMessage(), null);
