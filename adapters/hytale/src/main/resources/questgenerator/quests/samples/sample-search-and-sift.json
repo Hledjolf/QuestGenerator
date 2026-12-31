@@ -303,6 +303,13 @@
       ],
       "objectives": [
         {
+          "type": "break",
+          "block": "stone",
+          "count": 6,
+          "show": "questgenerator.sample.15.dig.show",
+          "hint": "questgenerator.sample.15.sift.hint"
+        },
+        {
           "type": "collect",
           "thing": "bone",
           "count": 3,

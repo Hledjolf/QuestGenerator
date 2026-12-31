@@ -6487,6 +6487,11 @@
           "$ref": "#/$defs/content_id",
           "description": "A place name from the binding's places; or a qualified name (<mod id>/<name>), a place another mod registers at run time (registerPlace)."
         },
+        "world": {
+          "type": "string",
+          "minLength": 1,
+          "description": "With another mod's registered place: the world whose place it is (QuestGenerator 1.2.2). Default: the run's own world."
+        },
         "site": {
           "allOf": [
             {
@@ -6799,6 +6804,27 @@
           "else": {
             "properties": {
               "exclude": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "world"
+            ]
+          },
+          "then": {
+            "required": [
+              "anchor"
+            ],
+            "properties": {
+              "anchor": {
+                "const": "place"
+              },
+              "place": {
+                "type": "string",
+                "pattern": "/"
+              }
             }
           }
         },

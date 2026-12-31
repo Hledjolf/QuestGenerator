@@ -91,7 +91,7 @@ It shows the pieces most quests use:
 - **Aliases** fill roles for each run of a quest: the nearest Kweebec, a place, an area (section 6 of the reference). `refill` says what to do if the NPC dies or leaves.
 - **Hints** sit under an objective's line in the Quest Log. Operators can turn them off server-wide.
 - **Choices** are ways forward: whichever the player takes first completes the step. A later quest can read which one was taken, if you `export` it.
-- **Givers** (`kind: giver`) make an NPC offer quests, with a dialogue tree (`kind: dialogue`). They're in sections 9 and 10 of the reference, and the Guide in Hal's Kweebec Tutorial (mod id `Hledjolf:HytaleTutorial`) is a working example.
+- **Givers** (`kind: giver`) make an NPC offer quests, with a dialogue tree (`kind: dialogue`). They're in sections 9 and 10 of the reference, and the Guide in Hal's Kweebec Tutorial (mod id `Hledjolf:HytaleTutorial`) is a working example. An answer's actions run even when the dialogue isn't about a quest. **If a later quest should know what the player did there,** record it with KnowItAll, so that it's in the player's notes and the later quest can ask for it.
 
 ## 7. Rewards
 
@@ -243,6 +243,31 @@ Each of these needs its engine in `engines`. Without that mod, the quest is dorm
 The place is the block itself, so a verb, a condition or another mod's command acts on it. (For an ore, a creature or a spawner it's the open floor beside it.) **A spawner needs Hal's Mapper 1.0.2 or later:** older ones only find spawners an operator has had read in, so a quest that needs one isn't offered with them. The search is a straight line in every direction: what it finds may be in a cave under the player.
 
 `otherwise` is used when nothing is found, and the condition `{ "type": "filled", "alias": "skull", "by": "otherwise" }` tells you so: put it on the `place_block` that sets a stand-in there.
+
+### Worlds
+
+From QuestGenerator 1.2.2, a quest belongs to the world it was started in: the player's, or the default world for a quest shared by the whole server. Everything it names is there: `world-spawn`, offsets, blocks, spawns, markers and searches. **So name no world,** and the same quest runs in any.
+
+To send players to a place in another world, name the world on a place that another mod registered there:
+
+```json
+"bakery": { "kind": "location", "anchor": "place", "place": "Hledjolf:CalendarSeasons/bakery", "world": "backlot" }
+```
+
+Without `world`, a registered place is the one in the quest's own world, and a player in a world without one can't start the quest. With it, the quest can be started anywhere, and is dormant until the place stands in that world. Older versions refuse the field, so ask for QuestGenerator 1.2.2 in your manifest if you use it.
+
+### A quest offered in a Hearsay conversation
+
+From QuestGenerator 1.2.2. A choice in a conversation of Hearsay's (a mod that isn't out yet) can open a quest's offer: its title, its summary, and Accept or Not now. The talk goes on when the offer closes.
+
+```json
+"do": [ { "handoff": "Hledjolf:QuestGenerator/offer", "args": { "quest": "<mod id>/<quest id>" }, "return": true } ]
+```
+
+- **Any quest for one player can be offered this way,** whatever its `start` is, as a giver can offer it. One that can't be taken now says why, and has no Accept.
+- **To hide the choice instead,** put a condition on it: `{ "type": "questgenerator.quest", "quest": "<mod id>/<quest id>", "is": "available" }`.
+- **A quest with `modes`** has an Accept for each.
+- **An alias with `fill: giver`** is filled by the first NPC of its role the player goes to, when the one talking is a character on Hearsay's stage.
 
 ### Which way a placed block faces
 

@@ -109,19 +109,26 @@ final class Guide {
                 out.add(g.fullId() + " wasn't placed: no world spawn.");
                 continue;
             }
-            out.add(place(g, new Pos(s.world(), s.x() + OFFSET[0] + slot * STEP, s.y() + OFFSET[1], s.z() + OFFSET[2]), true));
+            out.add(place(g, new Pos(s.world(), s.x() + OFFSET[0] + slot * STEP, s.y() + OFFSET[1], s.z() + OFFSET[2]), true, removeLater));
         }
         return out;
     }
 
-    /** Places a giver's NPC at a spot (removing its old one). Returns a line for the log or the operator. */
-    synchronized String place(Giver g, Pos at, boolean ground) {
+    /**
+     * Places a giver's NPC at a spot, on that spot's world's thread. {@code removeLater} takes its old one when it
+     * isn't in this world or its chunk isn't loaded: the world it stands in removes it. Returns a line for the log or
+     * the operator.
+     */
+    synchronized String place(Giver g, Pos at, boolean ground, java.util.function.Consumer<String> removeLater) {
         String role = g.npc().get("hytale");
         if (role == null) return g.fullId() + " has no Hytale role to place.";
         String old = npc(g.fullId());
-        if (old != null) HytaleHost.removeNow(old);
         String id = HytaleHost.spawnRole(role, at, ground);
-        if (id == null) return g.fullId() + " couldn't be placed at " + at.text() + " (is its role " + role + " loaded?).";
+        if (id == null) {
+            return g.fullId() + " couldn't be placed at " + at.text() + (HytaleHost.hasRole(role) ? ": its ground isn't loaded."
+                    : ": its role " + role + " isn't loaded.") + (old == null ? "" : " It stays where it was.");
+        }
+        if (old != null && !HytaleHost.removeNow(old)) removeLater.accept(old);
         HytaleHost.nameplateLater(id, g.name());
         placed.put(g.fullId(), new Placed(id, false));
         return g.fullId() + " stands at " + at.text() + " (" + id + ").";

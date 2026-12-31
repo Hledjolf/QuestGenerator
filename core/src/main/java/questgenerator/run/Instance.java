@@ -72,6 +72,8 @@ public final class Instance {
     private Long pausedSince;
     /** Seconds the starter has been away in all, for a test's own time limit (constructor.md 6: a test is paused while its author is away). */
     private long awayTotal;
+    /** The world its player was in when it began (null: shared, or not known): which of a place's worlds its aliases mean. */
+    String world;
     /** Rolled targets, by slot key ("step#index" for objectives, "step/option" for options). */
     private final Map<String, Long> targets = new HashMap<>();
     /** Progress: slot key to player to count. */
@@ -398,7 +400,13 @@ public final class Instance {
     }
 
     /** A dialogue choice's actions, for the talking player, then the graph (section 10). */
-    void dialogueActions(List<Node> actions, String player) {
+    void dialogueActions(List<Node> actions, String player, boolean questless) {
+        // A dialogue that names no quest may only have actions that need none (the loader checks), so in a stand-in,
+        // which never runs, they're done one by one here. A quest's dialogue with no run of it does nothing.
+        if (id == 0 && questless) {
+            for (Node a : actions) act(a, null, player, null);
+            return;
+        }
         run(actions, null, player, null);
         if (id != 0) update();
     }
@@ -427,6 +435,7 @@ public final class Instance {
         m.put("mode", mode);
         m.put("startedAt", startedAt);
         if (run > 0) m.put("run", run);
+        if (world != null) m.put("world", world);
         m.put("rng", rng.state());
         m.put("state", state.name());
         m.put("occasionEnded", occasionEnded);
@@ -499,6 +508,7 @@ public final class Instance {
                 Boolean.TRUE.equals(m.get("byOccasion")), str(m, "mode"), num(m, "rng"), num(m, "startedAt"));
         in.definition = str(m, "definition");
         in.run = m.get("run") instanceof Long n ? n : 0;
+        in.world = m.get("world") instanceof String w ? w : null;
         in.state = State.valueOf(str(m, "state"));
         in.occasionEnded = Boolean.TRUE.equals(m.get("occasionEnded"));
         in.participants.addAll(texts(m.get("participants")));
@@ -650,6 +660,39 @@ public final class Instance {
         if (!participants.add(player)) return;
         host.log(this, "joined: " + player);
         engine.changed(this);
+        showStanding(player, true);
+    }
+
+    /**
+     * Shows a player the lights, and with {@code markers} the map markers, that stand for everyone in the quest now:
+     * the setup's, the active steps', and the ended steps' that last until the quest ends. For one who joins after they
+     * were shown, and (lights only, since the map provider keeps its markers) for one who comes back after a restart.
+     */
+    void showStanding(String player, boolean markers) {
+        boolean begun = false;
+        for (StepState s : steps.values()) begun |= s != StepState.INACTIVE;
+        if (!begun) return; // the setup hasn't run: it shows them to everyone itself
+        showStanding(quest.setup(), null, true, true, player, markers);
+        for (Step s : quest.steps()) {
+            StepState st = steps.get(s.id());
+            if (st == StepState.INACTIVE) continue;
+            showStanding(s.onStart(), s.id(), true, st == StepState.ACTIVE, player, markers);
+            // How a step ended is one player's doing, unless its action says who it's for.
+            if (st == StepState.COMPLETE) showStanding(s.onComplete(), s.id(), false, false, player, markers);
+            if (st == StepState.FAILED) showStanding(s.onFail(), s.id(), false, false, player, markers);
+        }
+    }
+
+    private void showStanding(List<Node> actions, String step, boolean forAll, boolean active, String player, boolean markers) {
+        for (Node a : actions) {
+            if (!"highlight".equals(a.type()) && !(markers && "marker".equals(a.type()))) continue;
+            if (!active && !"quest_end".equals(a.text("until"))) continue;
+            if (!forAll && !"participants".equals(a.text("to")) && !"everyone".equals(a.text("to"))) continue;
+            Condition cond = a.condition("if"), who = a.condition("who");
+            if (cond != null && eval(cond, owner.player()) != Tri.TRUE) continue;
+            if (who != null && eval(who, player) != Tri.TRUE) continue;
+            host.act(new Host.Action(this, a, null, List.of(player), null, 0, step));
+        }
     }
 
     void occasionEnded() {
@@ -1080,10 +1123,10 @@ public final class Instance {
             for (Slot slot : slots(s)) {
                 if (!"leave".equals(slot.objective.type())) continue;
                 String area = slot.objective.text("area");
-                Tri in = host.inArea(this, area, at.pos());
+                Tri in = host.inArea(this, area, at);
                 Set<String> inside = counted.computeIfAbsent(slot.key, x -> new HashSet<>());
                 if (in == Tri.TRUE) inside.add(at.player());
-                else if (in == Tri.FALSE && inside.remove(at.player())) out.add(Event.of("leave", at.player()).at(at.pos()).forInstance(id, area));
+                else if (in == Tri.FALSE && inside.remove(at.player())) out.add(Event.of("leave", at.player()).at(at.pos()).in(at.world()).forInstance(id, area));
             }
         }
         return out;
@@ -1106,7 +1149,7 @@ public final class Instance {
     private void recordWhere(Node o, Event e) {
         String as = o.text("as");
         if (as == null || e.pos() == null) return;
-        String v = host.placeOf(e.player(), e.pos());
+        String v = e.world() != null && e.pos().length >= 3 ? new Pos(e.world(), e.pos()[0], e.pos()[1], e.pos()[2]).text() : host.placeOf(e.player(), e.pos());
         if (v == null) return;
         aliases.put(as, v);
         host.log(this, "alias " + as + " = " + v + " (where it was placed)");
@@ -1149,7 +1192,7 @@ public final class Instance {
             case "use" -> {
                 // Using an NPC or a spawn comes through used(); here, using a block.
                 if (!block(o.text("block"), e)) return 0;
-                if (o.text("at") != null && host.near(this, o.text("at"), e.pos(), o.whole("within")) != Tri.TRUE) return 0;
+                if (o.text("at") != null && host.near(this, o.text("at"), e, o.whole("within")) != Tri.TRUE) return 0;
                 if (o.text("holding") != null && host.held(this, player, o.text("holding")) == 0) return 0;
                 return 1;
             }
@@ -1205,7 +1248,7 @@ public final class Instance {
                 return done >= amount && once(slot, e.ref() + "|" + player) ? 1 : 0;
             }
             case "speak" -> {
-                if (o.text("near") != null && host.near(this, o.text("near"), e.pos(), o.whole("within")) != Tri.TRUE) return 0;
+                if (o.text("near") != null && host.near(this, o.text("near"), e, o.whole("within")) != Tri.TRUE) return 0;
                 return spoke(o, e, player) ? 1 : 0;
             }
             case "cast" -> {
@@ -1237,8 +1280,8 @@ public final class Instance {
 
     /** {@code at} + {@code within}, or {@code area}, when given. */
     private boolean where(Node o, Event e) {
-        if (o.text("at") != null) return host.near(this, o.text("at"), e.pos(), o.whole("within") == null ? 4 : o.whole("within")) == Tri.TRUE;
-        if (o.text("area") != null) return host.inArea(this, o.text("area"), e.pos()) == Tri.TRUE;
+        if (o.text("at") != null) return host.near(this, o.text("at"), e, o.whole("within") == null ? 4 : o.whole("within")) == Tri.TRUE;
+        if (o.text("area") != null) return host.inArea(this, o.text("area"), e) == Tri.TRUE;
         return true;
     }
 
@@ -1274,7 +1317,7 @@ public final class Instance {
         if (o.text("vessel") != null && !e.tagged(Event.VESSEL).contains(o.text("vessel"))) return false;
         String result = o.text("result") == null ? "cast" : o.text("result");
         if (!"any".equals(result) && !e.tagged(Event.RESULT).contains(result)) return false;
-        if (o.text("at") != null && host.near(this, o.text("at"), e.pos(), o.whole("within") == null ? 8 : o.whole("within")) != Tri.TRUE) return false;
+        if (o.text("at") != null && host.near(this, o.text("at"), e, o.whole("within") == null ? 8 : o.whole("within")) != Tri.TRUE) return false;
         String alias = o.text("target");
         boolean anyTarget = alias == null && o.ids("spawns").isEmpty() && o.text("thing") == null;
         if (anyTarget) return true;
@@ -1319,7 +1362,7 @@ public final class Instance {
     private long routeUnits(Slot slot, Node o, Event e, String player) {
         String route = o.text("route");
         int n = Math.min(host.routeNodes(this, route), ROUTE_MOST);
-        if (n <= 0) return host.near(this, route + ".last", e.pos(), o.whole("within")) == Tri.TRUE ? 1 : 0;
+        if (n <= 0) return host.near(this, route + ".last", e, o.whole("within")) == Tri.TRUE ? 1 : 0;
         long all = (1L << n) - 1;
         long before = routeReached.getOrDefault(slot.key, Map.of()).getOrDefault(player, 0L);
         if ((before & all) == all) return 0;
@@ -1327,7 +1370,7 @@ public final class Instance {
         boolean inOrder = !"any".equals(o.text("order"));
         for (int k = n - 1; k >= 0; k--) {
             if ((mask & (1L << k)) != 0) continue;
-            if (host.near(this, route + "." + k, e.pos(), o.whole("within")) != Tri.TRUE) continue;
+            if (host.near(this, route + "." + k, e, o.whole("within")) != Tri.TRUE) continue;
             mask |= inOrder ? (1L << (k + 1)) - 1 : 1L << k;
         }
         if (mask == before) return 0;
@@ -1338,9 +1381,9 @@ public final class Instance {
     }
 
     private boolean reached(Node o, Event e) {
-        if (o.text("area") != null) return host.inArea(this, o.text("area"), e.pos()) == Tri.TRUE;
-        if (o.text("at") != null) return host.near(this, o.text("at"), e.pos(), o.whole("within")) == Tri.TRUE;
-        if (o.text("route") != null) return host.near(this, o.text("route") + ".last", e.pos(), o.whole("within")) == Tri.TRUE;
+        if (o.text("area") != null) return host.inArea(this, o.text("area"), e) == Tri.TRUE;
+        if (o.text("at") != null) return host.near(this, o.text("at"), e, o.whole("within")) == Tri.TRUE;
+        if (o.text("route") != null) return host.near(this, o.text("route") + ".last", e, o.whole("within")) == Tri.TRUE;
         return false;
     }
 
@@ -1762,6 +1805,77 @@ public final class Instance {
         return false;
     }
 
+    /** Said when what's left of a quest was in a world that's gone. */
+    public static final String WORLD_GONE_LINE = "questgenerator.log.world_gone";
+
+    /**
+     * Fails the run when nothing it asks for now can be done, because it's all in a world that's gone (an instance that was
+     * removed): it would stay in the Quest Log for ever. A step that something else may still end (a timer, a condition, a
+     * choice) is left alone, and so is a run with one step that can still be done.
+     */
+    void endIfWorldGone() {
+        if (!running()) return;
+        boolean any = false;
+        for (Step s : quest.steps()) {
+            if (steps.get(s.id()) != StepState.ACTIVE || s.isTerminal()) continue;
+            if (!lostWithItsWorld(s)) return;
+            any = true;
+        }
+        if (!any) return;
+        host.log(this, "what's left of it is in a world that's gone: it fails");
+        // A journal line is said in chat too.
+        for (String p : participants) engine.journal(this, p, WORLD_GONE_LINE);
+        failedWhy = WORLD_GONE_LINE;
+        engine.stop(this, State.FAILED);
+    }
+
+    private boolean lostWithItsWorld(Step s) {
+        if (s.objectives().isEmpty() || s.hasChoices() || s.timer() != null || s.completesOn() != null || s.failsIf() != null) return false;
+        int can = 0;
+        boolean lost = false;
+        for (int k = 0; k < s.objectives().size(); k++) {
+            Node o = s.objectives().get(k);
+            if (dropped(s.id(), k)) continue;
+            Slot slot = new Slot(s, s.id() + "#" + k, o, null);
+            if (gone(o) && participants.stream().noneMatch(p -> slotMet(slot, p))) lost = true;
+            else can++;
+        }
+        return lost && can < need(s);
+    }
+
+    /** Whether an objective is about somewhere, or someone, in a world that's gone. */
+    private boolean gone(Node objective) {
+        for (String name : placesNamed(objective)) if (aliasGone(name, 0)) return true;
+        List<String> groups = objective.ids("spawns");
+        if (groups.isEmpty()) return false;
+        for (Node a : questgenerator.model.Walk.actions(quest)) {
+            if (a.text("id") == null || !groups.contains(a.text("id"))) continue;
+            Set<String> at = placesNamed(a);
+            if (at.isEmpty() ? !host.worldGone(world) : at.stream().noneMatch(n -> aliasGone(n, 0))) return false;
+        }
+        return true;
+    }
+
+    /** The aliases a node names; a thing of the same name is the thing. */
+    private Set<String> placesNamed(Node n) {
+        Set<String> names = named(List.of(n));
+        names.removeAll(quest.things().keySet());
+        return names;
+    }
+
+    private boolean aliasGone(String name, int deep) {
+        Node def = quest.aliases().get(name);
+        if (def == null || deep > 4) return false;
+        String v = alias(name);
+        Pos p = Pos.parse(v);
+        if (p != null) return host.worldGone(p.world());
+        if (v != null && host.worldOf(v) != null) return false; // someone who's standing somewhere now
+        Set<String> from = placesNamed(def); // an area's centre, the spot an NPC is put at
+        from.remove(name);
+        if (!from.isEmpty()) return from.stream().anyMatch(n -> aliasGone(n, deep + 1));
+        return !def.flag("optional") && host.worldGone(world);
+    }
+
     private enum Filling { DONE, WAITING, FAILED }
 
     /**
@@ -1802,8 +1916,7 @@ public final class Instance {
             host.log(this, "alias " + name + " gave up" + after + ": no place for this quest, it fails");
             String why = host.gaveUpLine(this, name);
             if (why == null) why = GAVE_UP_LINE;
-            Node line = new Node("message", Map.of("line", why), "/gave_up");
-            host.act(new Host.Action(this, line, starter, new ArrayList<>(participants), null, 1, null));
+            // A journal line is said in chat too.
             for (String p : participants) engine.journal(this, p, why);
             waitingToFill.clear();
             held.clear();
@@ -1867,6 +1980,11 @@ public final class Instance {
             return;
         }
         List<String> to = recipients(a, player);
+        if (to.isEmpty() && a.condition("who") != null && !owner.single() && !"player".equals(a.text("to")) && !"set".equals(a.type()) && !"add".equals(a.type())) {
+            // Without this, an action for nobody would read as one for everyone in the quest.
+            host.log(this, "skipped (who): " + a.type() + " at " + a.pointer() + " is for nobody now");
+            return;
+        }
         switch (a.type()) {
             case "set" -> {
                 Object v = a.fields().containsKey("roll") ? (Object) rng.roll((Count) a.fields().get("roll"), host.online().size()) : a.fields().get("value");

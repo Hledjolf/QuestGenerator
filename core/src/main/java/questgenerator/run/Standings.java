@@ -37,6 +37,11 @@ public final class Standings {
         return new Standings(m);
     }
 
+    /** Whether this quest is loaded. */
+    boolean knows(String quest) {
+        return quests.containsKey(quest);
+    }
+
     Standings without(String quest) {
         Map<String, OfQuest> m = new HashMap<>(quests);
         m.remove(quest);

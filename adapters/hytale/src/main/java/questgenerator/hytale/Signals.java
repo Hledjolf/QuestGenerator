@@ -90,6 +90,11 @@ final class Signals {
         return b == null ? null : new double[] { b.x + 0.5, b.y + 0.5, b.z + 0.5 };
     }
 
+    /** The world an event happened in. */
+    static String world(Store<EntityStore> store) {
+        return store.getExternalData().getWorld().getName();
+    }
+
     /** What an entity is, for matching a thing: an NPC's role, or null. */
     static String roleOf(Store<EntityStore> store, Ref<EntityStore> ref) {
         if (ref == null || !ref.isValid()) return null;
@@ -153,6 +158,7 @@ final class Signals {
             try {
                 Event out = event(store, ref, player, e);
                 if (out != null && out.held() == null) out = out.holding(held(store, ref));
+                if (out != null && out.pos() != null) out = out.in(world(store));
                 if (out != null) plugin.signal(out);
             } catch (RuntimeException ex) {
                 plugin.warn("Reading " + e.getClass().getSimpleName() + " failed: " + ex);
@@ -206,10 +212,10 @@ final class Signals {
         Event event(Store<EntityStore> store, Ref<EntityStore> ref, String player, UseBlockEvent.Post e) {
             if (e.getBlockType() == null) return null;
             questgenerator.run.Director d = plugin.director();
-            com.hypixel.hytale.server.core.universe.world.World w = HytaleHost.world();
             if (d != null) {
-                d.touched(e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
-                d.opened(player, w == null ? null : w.getName(), e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
+                String world = world(store);
+                d.touched(world, e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
+                d.opened(player, world, e.getTargetBlock().x, e.getTargetBlock().y, e.getTargetBlock().z);
             }
             return block("use", player, e.getBlockType()).at(pos(e.getTargetBlock()));
         }
@@ -313,7 +319,7 @@ final class Signals {
                 Damage d = e.getDamage();
                 String by = null;
                 if (d != null && d.getSource() instanceof Damage.EntitySource es) by = roleOf(store, es.getRef());
-                plugin.signal(Event.of("die", player).withId(by).at(pos(store, ref)).named(causes(d).toArray(String[]::new)));
+                plugin.signal(Event.of("die", player).withId(by).at(pos(store, ref)).in(world(store)).named(causes(d).toArray(String[]::new)));
             } else {
                 String id = uuid(store, ref);
                 if (id != null) plugin.later(() -> plugin.engine().spawnGone(id));
@@ -342,7 +348,7 @@ final class Signals {
             Ref<EntityStore> target = chunk.getReferenceTo(index);
             String self = playerId(store, target);
             plugin.signal(Event.of("damage", player).withId(roleOf(store, target)).withRef(self != null ? self : uuid(store, target))
-                    .times(Math.max(1, Math.round(d.getAmount()))).at(pos(store, target)).named(causes(d).toArray(String[]::new))
+                    .times(Math.max(1, Math.round(d.getAmount()))).at(pos(store, target)).in(world(store)).named(causes(d).toArray(String[]::new))
                     .holding(held(store, es.getRef())).ownedBy(owners(store, d)));
         }
     }

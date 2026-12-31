@@ -285,6 +285,8 @@ public final class Engine {
         }
         if (q.retired() && !test) throw new IllegalArgumentException(fullId + " is retired: it can't be started any more");
         if (!test && !missingPartners(q).isEmpty()) throw new IllegalArgumentException("it needs " + String.join(", ", missingPartners(q)) + ", which this server doesn't have");
+        List<String> worlds = worldsFor(q, player);
+        if (!worlds.isEmpty()) throw new IllegalArgumentException("its places aren't in the world " + host.worldOf(player) + (worlds.contains("?") ? "" : ", but in " + String.join(", ", worlds)));
         if (mode != null && (q.modes() == null || !q.modes().has(mode))) throw new IllegalArgumentException("quest " + fullId + " has no mode " + mode);
         if (q.modes() != null) {
             // A mode's requires (3.7, 2026-11-14): an unavailable mode can't start; the default falls back on the first available.
@@ -299,6 +301,7 @@ public final class Engine {
         Instance in = new Instance(this, host, nextId++, q, bindings.get(fullId), player, byOccasion, mode, seed);
         instanceDays.put(in.id, host.gameNow() / 86400);
         in.definition = hashes.get(fullId);
+        in.world = player == null ? null : host.worldOf(player);
         in.test = test;
         if (startingFrom != null && startingFrom.quest.fullId().equals(fullId)) {
             in.paidBefore.addAll(startingFrom.paidBefore);
@@ -352,15 +355,17 @@ public final class Engine {
      */
     void startNext(Instance from, Quest target, String player, String mode) {
         Instance live = runningFor(target, player);
-        if (live == null || !target.availability().entries().isEmpty()) {
+        boolean away = live == null && !worldsFor(target, player).isEmpty();
+        if (!away && (live == null || !target.availability().entries().isEmpty())) {
             start(target.fullId(), player, false, mode, null);
             return;
         }
         if (queued.stream().noneMatch(w -> w.quest().equals(target.fullId()) && w.player().equals(player))) {
             queued.add(new Queued(target.fullId(), player, mode));
-            if (!target.silent()) host.journal(live, player, QUEUED_LINE);
+            if (live != null && !target.silent()) host.journal(live, player, QUEUED_LINE);
         }
-        host.log(from, "start_quest " + target.fullId() + ": " + player + " is already on it (#" + live.id + "), so it starts when that run ends");
+        host.log(from, "start_quest " + target.fullId() + ": " + (away ? player + " isn't in a world with its places, so it starts when they are (" + String.join(", ", worldsFor(target, player)) + ")"
+                : player + " is already on it (#" + live.id + "), so it starts when that run ends"));
     }
 
     /** Starts what was queued and is free now. One that can't start any more is dropped, with a line in the log. */
@@ -369,6 +374,7 @@ public final class Engine {
             Quest q = quests.get(w.quest());
             // Not loaded now: it waits, as its runs do. Not here: it waits for them.
             if (q == null || !host.online().contains(w.player()) || runningFor(q, w.player()) != null) continue;
+            if (!worldsFor(q, w.player()).isEmpty()) continue; // its places are in another world: once they're there
             queued.remove(w);
             String why = q.retired() ? "retired" : !dormant(w.quest()).isEmpty() ? String.join(", ", dormant(w.quest())) : !host.questOn(q) ? "switched off"
                     : "once".equals(repeatOf(q)) && state(w.quest(), w.player()) == Instance.State.COMPLETE ? "once only, and they've done it" : null;
@@ -416,11 +422,13 @@ public final class Engine {
         for (Instance in : List.copyOf(running)) {
             in.noteItems();
             in.update();
+            in.endIfWorldGone();
         }
         startQueued();
         for (String p : host.online()) autoStart(p);
         occasionDay();
         occasionStarts();
+        noteAvailable();
     }
 
     /**
@@ -431,7 +439,7 @@ public final class Engine {
         for (Quest q : List.copyOf(quests.values())) {
             if (q.retired() || q.isShared() || q.availability().occasion() != null || !q.availability().startsBy("auto")) continue;
             if (!dormant(q.fullId()).isEmpty()) continue;
-            if (state(q.fullId(), player) != null) continue;
+            if (state(q.fullId(), player) != null || !worldsFor(q, player).isEmpty()) continue; // it waits for them to come
             Instance probe = probe(q, player);
             if (probe.eval(q.availability().requires(), player) != Tri.TRUE) continue;
             String entry = null;
@@ -448,6 +456,30 @@ public final class Engine {
 
     /** Waiting records (3.2, 3.6): a stand-in instance per quest and player, never started, for checking. */
     private final Map<String, Instance> waiting = new HashMap<>();
+
+    /** Per mod and player: the stand-in a quest-less dialogue's actions run in when its mod has no quest. */
+    private final Map<String, Instance> talkStandIns = new HashMap<>();
+
+    /**
+     * Where a dialogue with no {@code quest} runs its actions when the giver's mod has no quest of its own (a mod
+     * whose NPCs only talk, or open its own windows by a command): a quest with no steps, never started or listed.
+     */
+    Instance talkStandIn(String mod, String player) {
+        Quest q = talkQuests.computeIfAbsent(mod, m -> {
+            Quest made = questgenerator.load.ContentLoader.load(m, Map.of("dialogue-stand-in.json", TALK_STAND_IN),
+                    questgenerator.load.Lookups.NONE).quests().get(TALK_STAND_IN_ID);
+            return made == null ? NO_QUEST : made;
+        });
+        if (q == NO_QUEST) return null;
+        return talkStandIns.computeIfAbsent(mod + "|" + player, k -> new Instance(this, host, 0, q, null, player, false, null, 0));
+    }
+
+    private final Map<String, Quest> talkQuests = new HashMap<>();
+    private static final Quest NO_QUEST = null;
+    private static final String TALK_STAND_IN_ID = "dialogue-stand-in";
+    static final String TALK_STAND_IN = "{ \"format\": \"questgenerator.quests\", \"format_version\": \"1.2\", \"kind\": \"quest\", "
+            + "\"id\": \"" + TALK_STAND_IN_ID + "\", \"type\": \"side\", \"zone\": 1, \"band\": \"errand\", \"title\": \"dialogue-stand-in\", \"scope\": {}, "
+            + "\"availability\": { \"start\": \"command\", \"repeat\": \"once\" }, \"steps\": [ { \"id\": \"wait\", \"objectives\": [ { \"type\": \"speak\", \"phrase\": \"-\", \"show\": \"-\" } ] }, { \"id\": \"end\", \"terminal\": \"complete\", \"requires\": { \"type\": \"step\", \"step\": \"wait\", \"is\": \"complete\" } } ] }";
 
     Instance probe(Quest q, String player) {
         return waiting.computeIfAbsent(q.fullId() + "|" + player,
@@ -686,7 +718,7 @@ public final class Engine {
         String key = q.isShared() ? Owner.SERVER.key() : player;
         String mark = "daily".equals(repeat) ? occ + "@" + host.now() / 86400 : occ;
         Map<String, String> started = occasionStartedFor.computeIfAbsent(q.fullId(), k -> new HashMap<>());
-        if (mark.equals(started.get(key))) return;
+        if (mark.equals(started.get(key)) || !worldsFor(q, player).isEmpty()) return; // in another world: once they come
         Long ended = endedAt.getOrDefault(q.fullId(), Map.of()).get(key);
         if (ended != null && q.availability().cooldown() != null && host.now() - ended < q.availability().cooldown().seconds()) return;
         Instance probe = probe(q, player);
@@ -710,6 +742,7 @@ public final class Engine {
         for (Instance in : List.copyOf(running)) {
             if (in.quest.isShared() && "all-online".equals(in.quest.scope().join())) in.join(player);
             if (player.equals(in.starter)) in.starterJoined();
+            if (in.participants().contains(player)) in.showStanding(player, false); // lights aren't saved: after a restart
             in.update();
         }
         autoStart(player);
@@ -797,6 +830,7 @@ public final class Engine {
         Instance probe = probe(q, player);
         if (probe.eval(q.availability().requires(), player) != Tri.TRUE) return "questgenerator.talk.not_yet";
         if (chainBlocker(fullId, player) != null) return CHAIN;
+        if (!worldsFor(q, player).isEmpty()) return OTHER_WORLD;
         return null;
     }
 
@@ -892,16 +926,15 @@ public final class Engine {
         if (!ownUse.isEmpty()) {
             out.add("a perform objective on " + String.join(", ", ownUse) + " (a block with its own Use) needs a newer CustomAffordances (capability bind_native_use)");
         }
-        for (Map.Entry<String, questgenerator.model.Node> a : q.aliases().entrySet()) {
-            questgenerator.model.Node n = a.getValue();
-            String p = n.text("place");
-            if ("location".equals(n.type()) && "place".equals(n.text("anchor")) && p != null && p.indexOf('/') >= 0
-                    && !n.flag("optional") && n.fields().get("otherwise") == null && !places.containsKey(p)) {
-                out.add("waits for the place " + p + " (its mod registers it)");
-            }
+        for (String p : neededPlaces(q)) {
+            if (!places.containsKey(p)) out.add("waits for the place " + p + " (its mod registers it)");
+        }
+        for (questgenerator.model.Node n : placeAliases(q)) {
+            String w = n.text("world"), p = n.text("place");
+            if (w != null && place(p, w) == null) out.add("waits for the place " + p + " in the world " + w + " (its mod registers it)");
         }
         if (q.modes() != null && out.isEmpty() && availableModes(fullId, null).isEmpty()) out.add("none of its modes is available here");
-        return out;
+        return out.stream().distinct().toList(); // two aliases may wait for one place
     }
 
     // ---- places other mods register (6.2, operators.md: registerPlace) ------------------------------------------
@@ -909,20 +942,40 @@ public final class Engine {
     /** A place another mod registered: a world and a position. */
     public record Place(String world, double x, double y, double z) {}
 
-    private final Map<String, Place> places = new HashMap<>();
+    /** By qualified name, one per world, in the order they were registered. */
+    private final Map<String, List<Place>> places = new HashMap<>();
 
     /**
      * Another mod registers a place by name (the Nativity while it stands); quests use it as
-     * {@code { "anchor": "place", "place": "<mod id>/<name>" }}. Registering again moves it. Not saved: a mod
-     * registers its places again after a restart.
+     * {@code { "anchor": "place", "place": "<mod id>/<name>" }}. The same name may stand once in each world;
+     * registering it again in a world moves that one. Not saved: a mod registers its places again after a restart.
      */
     public void registerPlace(String modId, String name, String world, double x, double y, double z) {
         if (modId == null || name == null || modId.isBlank() || name.isBlank()) throw new IllegalArgumentException("a place needs a mod id and a name");
-        places.put(modId + "/" + name, new Place(world, x, y, z));
+        List<Place> all = new ArrayList<>(places.getOrDefault(modId + "/" + name, List.of()));
+        all.removeIf(p -> worldName(p.world()).equals(worldName(world)));
+        all.add(new Place(world, x, y, z));
+        places.put(modId + "/" + name, List.copyOf(all));
         host.log(null, "place registered: " + modId + "/" + name + " at " + (world == null ? "" : world + " ") + Math.round(x) + "," + Math.round(y) + "," + Math.round(z));
     }
 
-    /** Takes a registered place away; aliases already filled from it keep their position. Returns whether it was there. */
+    /** A world's name as places are told apart by: the default world has one, given or not. */
+    private String worldName(String world) {
+        return world != null ? world : String.valueOf(host.homeWorld());
+    }
+
+    /** Takes a registered place away in one world (null: the default one). Returns whether it was there. */
+    public boolean unregisterPlace(String modId, String name, String world) {
+        String key = modId + "/" + name;
+        List<Place> left = new ArrayList<>(places.getOrDefault(key, List.of()));
+        if (!left.removeIf(p -> worldName(p.world()).equals(worldName(world)))) return false;
+        if (left.isEmpty()) places.remove(key);
+        else places.put(key, List.copyOf(left));
+        host.log(null, "place unregistered: " + key + " in " + worldName(world));
+        return true;
+    }
+
+    /** Takes a registered place away in every world; aliases already filled from it keep their position. Returns whether it was there. */
     public boolean unregisterPlace(String modId, String name) {
         boolean was = places.remove(modId + "/" + name) != null;
         if (was) host.log(null, "place unregistered: " + modId + "/" + name);
@@ -934,10 +987,67 @@ public final class Engine {
         if (from != null) places.putAll(from.places);
     }
 
-    /** A registered place by its qualified name, or null. */
+    /** A registered place by its qualified name when no player's world says which: the default world's, else the first registered; or null. */
     public Place place(String qualified) {
-        return qualified == null ? null : places.get(qualified);
+        Place home = place(qualified, null);
+        if (home != null) return home;
+        List<Place> all = qualified == null ? null : places.get(qualified);
+        return all == null ? null : all.get(0);
     }
+
+    /** The registered place of that name in one world (null: the default one), or null when none stands there. */
+    public Place place(String qualified, String world) {
+        if (qualified == null) return null;
+        for (Place p : places.getOrDefault(qualified, List.of())) {
+            if (worldName(p.world()).equals(worldName(world))) return p;
+        }
+        return null;
+    }
+
+    /** The registered places a quest can't start without that it wants in its run's own world. */
+    private static List<String> neededPlaces(Quest q) {
+        List<String> out = new ArrayList<>();
+        for (questgenerator.model.Node n : placeAliases(q)) {
+            if (n.text("world") == null) out.add(n.text("place"));
+        }
+        return out;
+    }
+
+    /** The aliases on registered places a quest can't start without (an optional one, or one with {@code otherwise}, doesn't count). */
+    private static List<questgenerator.model.Node> placeAliases(Quest q) {
+        List<questgenerator.model.Node> out = new ArrayList<>();
+        for (questgenerator.model.Node n : q.aliases().values()) {
+            String p = n.text("place");
+            if ("location".equals(n.type()) && "place".equals(n.text("anchor")) && p != null && p.indexOf('/') >= 0
+                    && !n.flag("optional") && n.fields().get("otherwise") == null) out.add(n);
+        }
+        return out;
+    }
+
+    /**
+     * The worlds a player has to be in to start a personal quest whose places other mods registered: empty when the
+     * world they're in has them all, when it isn't known, or when a place stands nowhere (the quest is dormant then).
+     */
+    List<String> worldsFor(Quest q, String player) {
+        List<String> needed = q.isShared() || player == null ? List.of() : neededPlaces(q);
+        String here = needed.isEmpty() ? null : host.worldOf(player);
+        if (here == null) return List.of();
+        java.util.Set<String> worlds = null;
+        boolean all = true;
+        for (String p : needed) {
+            java.util.Set<String> in = new java.util.TreeSet<>();
+            for (Place at : places.getOrDefault(p, List.of())) in.add(worldName(at.world()));
+            if (in.isEmpty()) return List.of();
+            all &= in.contains(here);
+            if (worlds == null) worlds = in;
+            else worlds.retainAll(in);
+        }
+        // Places with no world in common: no world would do, so where they stand isn't worth naming.
+        return all ? List.of() : worlds.isEmpty() ? List.of("?") : List.copyOf(worlds);
+    }
+
+    /** Why a quest can't start in the world the player is in: its places stand in another. */
+    static final String OTHER_WORLD = "questgenerator.talk.other_world";
 
     // ---- offered quests (3.2, start: offer) ----------------------------------------------------------------
 
@@ -992,6 +1102,11 @@ public final class Engine {
 
     /** Starts a quest a giver offered, by its {@code giver} way in, with its giver aliases filled by that NPC. */
     Instance startFromGiver(String fullId, String player, String npc) {
+        return startFromGiver(fullId, player, npc, null);
+    }
+
+    /** The same in a mode; a quest with no {@code giver} way in starts by its {@code offer} one. */
+    Instance startFromGiver(String fullId, String player, String npc, String mode) {
         Quest q = quests.get(fullId);
         if (q == null) return null;
         String entry = null;
@@ -1000,10 +1115,11 @@ public final class Engine {
                 entry = e.id();
                 break;
             }
+            if (entry == null && "offer".equals(e.start())) entry = e.id();
         }
         startingGiver = npc;
         try {
-            return start(fullId, player, false, null, entry);
+            return start(fullId, player, false, mode, entry);
         } finally {
             startingGiver = null;
         }
@@ -1474,6 +1590,40 @@ public final class Engine {
     public Tri availableTo(String fullId, String player) {
         Quest q = quests.get(fullId);
         return Tri.of(q != null && available(q, player));
+    }
+
+    /** How many quests' availability is worked out a tick, for questions from other threads. */
+    static final int AVAILABLE_A_TICK = 60;
+
+    /** What {@link #availableTo} last said, by quest and player, for the players online; a new map at each change. */
+    private volatile Map<String, Tri> availableSeen = Map.of();
+    /** Where {@link #noteAvailable} goes on at the next tick, in the quests of each player online in turn. */
+    private int availableNext;
+
+    /** {@link #availableTo} on any thread, as of the last few seconds; UNKNOWN for a player who only just came. */
+    public Tri availableSeen(String fullId, String player) {
+        if (!standings.knows(fullId)) return Tri.FALSE;
+        return player == null ? Tri.UNKNOWN : availableSeen.getOrDefault(fullId + "|" + player, Tri.UNKNOWN);
+    }
+
+    private void noteAvailable() {
+        List<String> online = host.online(), ids = List.copyOf(quests.keySet());
+        int all = online.size() * ids.size();
+        if (all == 0) {
+            if (!availableSeen.isEmpty()) availableSeen = Map.of();
+            return;
+        }
+        Map<String, Tri> now = new HashMap<>(availableSeen);
+        if (availableNext >= all) {
+            availableNext = 0;
+            java.util.Set<String> here = new java.util.HashSet<>(online);
+            now.keySet().removeIf(k -> !here.contains(k.substring(k.lastIndexOf('|') + 1)));
+        }
+        for (int k = 0; k < AVAILABLE_A_TICK && availableNext < all; k++, availableNext++) {
+            String player = online.get(availableNext / ids.size()), id = ids.get(availableNext % ids.size());
+            now.put(id + "|" + player, availableTo(id, player));
+        }
+        availableSeen = Map.copyOf(now);
     }
 
     void stepNews(Instance in, String step, boolean complete, List<String> players) {

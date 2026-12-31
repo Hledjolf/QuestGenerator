@@ -31,9 +31,10 @@ import java.util.List;
  * @param attack the attack kind, where the game tells ({@code primary}, {@code charged}, {@code signature}); or null
  * @param owners the source's owner chain, nearest first, ending at the player credited: a projectile's shooter,
  *               later a summon's or an aura's owner. Empty when the player acted directly
+ * @param world  the world {@code pos} is in; null when it isn't said: the world the player is in
  */
 public record Event(String type, String player, String id, String ref, double[] pos, long count, List<String> names,
-        String text, long instance, String held, String attack, List<String> owners) {
+        String text, long instance, String held, String attack, List<String> owners, String world) {
 
     public Event {
         names = names == null ? List.of() : List.copyOf(names);
@@ -44,7 +45,7 @@ public record Event(String type, String player, String id, String ref, double[] 
     /** The shape before the held item, attack kind and owner chain (all absent). */
     public Event(String type, String player, String id, String ref, double[] pos, long count, List<String> names,
             String text, long instance) {
-        this(type, player, id, ref, pos, count, names, text, instance, null, null, List.of());
+        this(type, player, id, ref, pos, count, names, text, instance, null, null, List.of(), null);
     }
 
     /**
@@ -82,45 +83,50 @@ public record Event(String type, String player, String id, String ref, double[] 
     }
 
     public Event withId(String gameId) {
-        return new Event(type, player, gameId, ref, pos, count, names, text, instance, held, attack, owners);
+        return new Event(type, player, gameId, ref, pos, count, names, text, instance, held, attack, owners, world);
     }
 
     public Event withRef(String entity) {
-        return new Event(type, player, id, entity, pos, count, names, text, instance, held, attack, owners);
+        return new Event(type, player, id, entity, pos, count, names, text, instance, held, attack, owners, world);
     }
 
     public Event at(double... where) {
-        return new Event(type, player, id, ref, where, count, names, text, instance, held, attack, owners);
+        return new Event(type, player, id, ref, where, count, names, text, instance, held, attack, owners, world);
+    }
+
+    /** The world it happened in. */
+    public Event in(String where) {
+        return new Event(type, player, id, ref, pos, count, names, text, instance, held, attack, owners, where);
     }
 
     public Event times(long n) {
-        return new Event(type, player, id, ref, pos, n, names, text, instance, held, attack, owners);
+        return new Event(type, player, id, ref, pos, n, names, text, instance, held, attack, owners, world);
     }
 
     public Event named(String... gameNames) {
-        return new Event(type, player, id, ref, pos, count, List.of(gameNames), text, instance, held, attack, owners);
+        return new Event(type, player, id, ref, pos, count, List.of(gameNames), text, instance, held, attack, owners, world);
     }
 
     public Event saying(String what) {
-        return new Event(type, player, id, ref, pos, count, names, what, instance, held, attack, owners);
+        return new Event(type, player, id, ref, pos, count, names, what, instance, held, attack, owners, world);
     }
 
     public Event forInstance(long instanceId, String alias) {
-        return new Event(type, player, id, ref, pos, count, names, alias, instanceId, held, attack, owners);
+        return new Event(type, player, id, ref, pos, count, names, alias, instanceId, held, attack, owners, world);
     }
 
     /** The item or weapon in the actor's hand (null: not known). */
     public Event holding(String item) {
-        return new Event(type, player, id, ref, pos, count, names, text, instance, item, attack, owners);
+        return new Event(type, player, id, ref, pos, count, names, text, instance, item, attack, owners, world);
     }
 
     /** The attack kind ({@code primary}, {@code charged}, {@code signature}; null: not known). */
     public Event attack(String kind) {
-        return new Event(type, player, id, ref, pos, count, names, text, instance, held, kind, owners);
+        return new Event(type, player, id, ref, pos, count, names, text, instance, held, kind, owners, world);
     }
 
     /** The source's owner chain, nearest first (a projectile's shooter, ...). */
     public Event ownedBy(String... chain) {
-        return new Event(type, player, id, ref, pos, count, names, text, instance, held, attack, List.of(chain));
+        return new Event(type, player, id, ref, pos, count, names, text, instance, held, attack, List.of(chain), world);
     }
 }

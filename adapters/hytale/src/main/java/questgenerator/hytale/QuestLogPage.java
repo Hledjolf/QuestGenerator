@@ -80,11 +80,15 @@ final class QuestLogPage extends InteractiveCustomUIPage<QuestLogPage.NoEvent> {
             plugin.warn("An undecodable Quest Log event: " + rawData);
             return;
         }
-        try {
-            send(window.onEvent(action, data));
-        } catch (RuntimeException e) {
-            plugin.warn("The Quest Log failed on " + action + ": " + e);
-        }
+        // What it shows is read on the default world's thread: a player in another world gets the answer from the
+        // windows thread, so neither world waits for the other.
+        plugin.offWorld(() -> {
+            try {
+                send(window.onEvent(action, data));
+            } catch (RuntimeException e) {
+                plugin.warn("The Quest Log failed on " + action + ": " + e);
+            }
+        });
     }
 
     /** Whether the player closed it (banners show again). */
@@ -98,8 +102,30 @@ final class QuestLogPage extends InteractiveCustomUIPage<QuestLogPage.NoEvent> {
         super.onDismiss(ref, store);
     }
 
-    /** Redraws if what it shows has changed (world thread). */
+    /** A redraw waiting on the windows thread, so they don't pile up. */
+    private final java.util.concurrent.atomic.AtomicBoolean redrawing = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * Redraws if what it shows has changed (default world's thread). A page open in another world is redrawn from
+     * the windows thread: its window may be busy there with an event that waits for this thread.
+     */
     void refresh() {
+        if (closed) return;
+        if (!plugin.isHome(playerRef)) {
+            if (!redrawing.compareAndSet(false, true)) return;
+            plugin.onWindows(() -> {
+                try {
+                    redrawNow();
+                } finally {
+                    redrawing.set(false);
+                }
+            });
+            return;
+        }
+        redrawNow();
+    }
+
+    private void redrawNow() {
         if (closed) return;
         try {
             send(window.refresh());

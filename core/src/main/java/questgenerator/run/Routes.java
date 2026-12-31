@@ -113,6 +113,10 @@ public final class Routes {
             out.add(ofAlias(a));
         } else if ("area".equals(a.type())) {
             out.add(a.text("centre"));
+        } else if ("npc".equals(a.type())) {
+            out.add(a.text("at")); // world-spawn is no alias: nothing waits for it here
+        } else if (a.text("near") != null) {
+            out.add(a.text("near"));
         }
         return out;
     }

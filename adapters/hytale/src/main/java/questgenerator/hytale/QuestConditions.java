@@ -18,7 +18,8 @@ import questgenerator.run.Tri;
  * Where a player stands in a quest, as conditions in CommandDeck's library that any mod's rules can use:
  * {@code questgenerator.quest} and {@code questgenerator.step}. They're asked on any world's thread, so they read the
  * engine's {@link questgenerator.run.Standings}. Only {@code is: available}, which checks the quest's own
- * {@code requires}, needs the thread the quests run on (the default world's), and is UNKNOWN on another.
+ * {@code requires}, needs the thread the quests run on (the default world's); on another it's what the engine last
+ * worked out, a few seconds ago at most ({@link Engine#availableSeen}).
  */
 final class QuestConditions {
     static final String QUEST = "questgenerator.quest";
@@ -62,7 +63,7 @@ final class QuestConditions {
         if (e == null || who == null) return Evaluation.unknown(e == null ? "QuestGenerator is still starting" : "no player to ask about");
         if (!"available".equals(c.string("is"))) return answer(e.standings().quest(c.string("quest"), c.string("is"), who));
         World w = HytaleHost.world();
-        if (w == null || !w.isInThread()) return Evaluation.unknown("whether a quest is available can only be asked in the default world");
+        if (w == null || !w.isInThread()) return answer(e.availableSeen(c.string("quest"), who));
         if (asking) return Evaluation.unknown("a quest's requires asks whether a quest is available");
         asking = true;
         try {

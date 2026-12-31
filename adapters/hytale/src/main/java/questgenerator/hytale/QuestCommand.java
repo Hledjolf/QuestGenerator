@@ -113,7 +113,7 @@ final class QuestCommand extends AbstractAsyncCommand {
             }
             case "status" -> {
                 String who = args.size() > 1 && operator ? playerId(args.get(1)) : me;
-                if (args.size() > 1 && operator && who == null) { out.add("No player " + args.get(1) + " online."); return; }
+                if (args.size() > 1 && operator && who == null) { out.add(noPlayer(args.get(1), false)); return; }
                 status(engine, who, out);
             }
             case "stop" -> {
@@ -229,6 +229,12 @@ final class QuestCommand extends AbstractAsyncCommand {
         String id = questId(engine, given, out);
         if (id == null) return;
         Quest q = engine.quest(id);
+        List<String> dormant = engine.dormant(id);
+        if (!dormant.isEmpty()) {
+            // It would start, and then wait for ever for what isn't here.
+            out.add("Can't start " + id + ": it isn't available on this server: " + String.join(", ", dormant) + ".");
+            return;
+        }
         String player = null;
         if (!q.isShared()) {
             if (who == null && me == null) { out.add(id + " is personal: name the player."); return; }
@@ -238,7 +244,7 @@ final class QuestCommand extends AbstractAsyncCommand {
                 mode = who;
                 player = me;
             }
-            if (player == null) { out.add("No player " + who + " online."); return; }
+            if (player == null) { out.add(noPlayer(who, false)); return; }
         } else if (who != null && mode == null && q.modes() != null && q.modes().has(who)) {
             mode = who; // "/quest start <shared quest> <mode>"
         }
@@ -268,7 +274,7 @@ final class QuestCommand extends AbstractAsyncCommand {
     private void all(Engine engine, boolean stop, String who, String me, List<String> out) {
         String player = who == null ? null : playerId(who);
         if (player == null) {
-            out.add(who == null ? "Usage: /quest " + (stop ? "stop" : "reset") + " all <player>" : "No player " + who + " online.");
+            out.add(who == null ? "Usage: /quest " + (stop ? "stop" : "reset") + " all <player>" : noPlayer(who, false));
             return;
         }
         List<String> done = stop ? engine.stopAll(player) : engine.resetAll(player);
@@ -287,7 +293,7 @@ final class QuestCommand extends AbstractAsyncCommand {
         String id = questId(engine, given, out);
         if (id == null) return;
         String player = who == null ? null : playerId(who);
-        if (who != null && player == null) { out.add("No player " + who + " online."); return; }
+        if (who != null && player == null) { out.add(noPlayer(who, false)); return; }
         int n = 0;
         for (Instance in : engine.running()) {
             if (!in.quest.fullId().equals(id) || (player != null && !player.equals(in.starter))) continue;
@@ -312,7 +318,7 @@ final class QuestCommand extends AbstractAsyncCommand {
             if (who == null && me == null) { out.add(id + " is personal: name the player."); return; }
             player = who == null ? me : playerId(who);
             if (player == null && who.length() == 36 && who.chars().filter(c -> c == '-').count() == 4) player = who;
-            if (player == null) { out.add("No player " + who + " online (or give their UUID)."); return; }
+            if (player == null) { out.add(noPlayer(who, true)); return; }
         }
         boolean any = engine.reset(id, player);
         String whose = player == null ? "the server's" : (player.equals(me) ? "your" : HytaleHost.nameOf(player) + "'s");
@@ -327,7 +333,7 @@ final class QuestCommand extends AbstractAsyncCommand {
         if (id == null) return null;
         String player = playerId(who);
         if (player == null && who.length() == 36 && who.chars().filter(c -> c == '-').count() == 4) player = who;
-        if (player == null) { out.add("No player " + who + " online (or give their UUID)."); return null; }
+        if (player == null) { out.add(noPlayer(who, true)); return null; }
         for (Instance in : engine.running()) {
             if (!in.test && in.quest.fullId().equals(id) && (in.participants().contains(player) || player.equals(in.starter))) return in;
         }
@@ -402,6 +408,15 @@ final class QuestCommand extends AbstractAsyncCommand {
         Universe u = Universe.get();
         PlayerRef p = u == null ? null : u.getPlayerByUsername(name, NameMatching.EXACT_IGNORE_CASE);
         return p == null ? null : p.getUuid().toString();
+    }
+
+    private static String noPlayer(String given, boolean uuid) {
+        List<String> online = new ArrayList<>();
+        Universe u = Universe.get();
+        if (u != null) {
+            for (PlayerRef p : u.getPlayers()) online.add(p.getUsername());
+        }
+        return questgenerator.load.Names.noPlayer(given, online, uuid);
     }
 
     /** The words after the command's name. */

@@ -15,7 +15,9 @@ public final class TalkWindow {
     public static final String DIR = "QuestGenerator/";
     public static final String DOC = DIR + "Talk.ui";
     public static final String ANSWER_ROW = DIR + "ListRow.ui";
-    public static final List<String> DOCUMENTS = List.of(DOC, ANSWER_ROW);
+    /** The same window for one quest's offer ({@link questgenerator.run.Offering}), which chat doesn't answer. */
+    public static final String OFFER = DIR + "Offer.ui";
+    public static final List<String> DOCUMENTS = List.of(DOC, OFFER, ANSWER_ROW);
 
     /** The answer that closes a finished conversation. */
     public static final int CLOSE = 0;
@@ -23,6 +25,19 @@ public final class TalkWindow {
     private final Function<String, String> words;
     private final String speaker;
     private Talks.View view;
+    private boolean offer;
+
+    /** A quest's offer: its title over what it's about, both in the player's language already. */
+    public static TalkWindow offer(String title, Talks.View first) {
+        TalkWindow w = new TalkWindow(k -> k, title, first);
+        w.offer = true;
+        return w;
+    }
+
+    /** The document to draw into. */
+    public String document() {
+        return offer ? OFFER : DOC;
+    }
 
     /**
      * @param words   a text key (or plain words) into the player's language
@@ -100,14 +115,14 @@ public final class TalkWindow {
         if (v == null || v.ended() || v.options().isEmpty()) {
             String sel = "#Answers[" + i + "]";
             ops.append("#Answers", ANSWER_ROW);
-            ops.text(sel + " #Label", "Goodbye");
+            ops.text(sel + " #Label", offer ? "Close" : "Goodbye");
             ops.bind(sel + " #Button", "Activating", Map.of("Action", "pick", "N", String.valueOf(CLOSE)));
         }
     }
 
     /** "1. What's there to do?  [quests]", with why it's greyed and how long to wait, as chat shows it. */
     String answerText(Talks.Option o) {
-        StringBuilder b = new StringBuilder(o.number() + ". " + words.apply(o.line()));
+        StringBuilder b = new StringBuilder(offer ? "" : o.number() + ". ").append(words.apply(o.line()));
         if (o.keyword() != null) b.append("  [").append(words.apply(o.keyword())).append("]");
         if (!o.open()) {
             if (o.hint() != null) b.append(" (").append(words.apply(o.hint())).append(")");

@@ -111,6 +111,21 @@ public interface Game {
     /** The default world's name; null when there's none yet. */
     String defaultWorld();
 
+    /** A world's own spawn point (null: the default world's); null while it isn't known yet, or when there's no such world. */
+    default Pos worldSpawn(String world) {
+        return world == null || world.equals(defaultWorld()) ? worldSpawn() : null;
+    }
+
+    /** Whether a world of this name is running. */
+    default boolean hasWorld(String world) {
+        return world == null || world.equals(defaultWorld());
+    }
+
+    /** Whether a world isn't running and can't be loaded again: an instance that was removed. */
+    default boolean worldGone(String world) {
+        return false;
+    }
+
     /** The ground's height at a column, if it's loaded; otherwise {@code fallback}. */
     double groundY(String world, double x, double z, double fallback);
 

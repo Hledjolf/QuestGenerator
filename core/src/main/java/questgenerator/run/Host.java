@@ -44,6 +44,16 @@ public interface Host {
         return null;
     }
 
+    /** The name of the world a player is in now, or null when it isn't known (they're offline or between worlds). */
+    default String worldOf(String player) {
+        return null;
+    }
+
+    /** Whether a world is gone for good: it isn't running, and there's nothing to load it from (an instance that was removed). */
+    default boolean worldGone(String world) {
+        return false;
+    }
+
     /** The name of the world players start in, which positions are in when they don't say. */
     default String homeWorld() {
         return "default";
@@ -121,6 +131,16 @@ public interface Host {
     /** Whether a position is within {@code within} blocks of an alias (a location, an NPC, or a route node). */
     default Tri near(Instance in, String alias, double[] pos, long within) {
         return Tri.UNKNOWN;
+    }
+
+    /** The same for where an event happened: never near a place in another world. */
+    default Tri near(Instance in, String alias, Event e, long within) {
+        return near(in, alias, e.pos(), within);
+    }
+
+    /** Whether an event happened inside an {@code area} alias: never in one in another world. */
+    default Tri inArea(Instance in, String area, Event e) {
+        return inArea(in, area, e.pos());
     }
 
     /** Whether a position is inside an {@code area} alias. */

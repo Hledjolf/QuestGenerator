@@ -207,6 +207,19 @@ public final class QuestLogWindow {
         this.starter = starter;
     }
 
+    /** What the first draw shows, read beforehand on the quests' thread; null: read it then. */
+    private Data primed;
+
+    /** What the window shows now, read from its source (on a thread that may wait for the quests). */
+    public Data read() {
+        return source.get();
+    }
+
+    /** Hands over what the first draw shows, so {@link #open} needn't ask for it (the page opens on another thread). */
+    public synchronized void prime(Data d) {
+        primed = d;
+    }
+
     /** The tab the window opens on (before {@link #open}). */
     public synchronized void startOn(Tab t) {
         if (t != null) tab = t;
@@ -227,7 +240,9 @@ public final class QuestLogWindow {
             ops.bind("#Tab" + cap(t), "Activating", Map.of("Action", "tab", "Tab", t.name()));
             ops.bind("#Tab2" + cap(t), "Activating", Map.of("Action", "tab", "Tab", t.name()));
         }
-        draw(ops, source.get());
+        Data d = primed != null ? primed : source.get();
+        primed = null;
+        draw(ops, d);
         return ops;
     }
 
@@ -619,6 +634,7 @@ public final class QuestLogWindow {
     /** Which way a place is: its coordinates (as the debug screen shows them) and how far it is. */
     static String whereText(QuestLog.Where w) {
         String at = "At X " + w.x() + ", Y " + w.y() + ", Z " + w.z();
+        if (w.world() != null) return at + ", in the world " + w.world() + ".";
         if (w.distance() < 0) return at + ".";
         if (w.distance() <= 2) return at + ": right here.";
         return at + ", about " + w.distance() + " blocks from you.";

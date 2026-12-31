@@ -278,7 +278,7 @@ public final class Talks {
         if (c.cooldown() != null) cooldowns.put(cooldownKey(o, index, player), host.now() + c.cooldown().seconds());
         host.log(ctx != null && ctx.running() && ctx.id != 0 ? ctx : null,
                 "talk: " + player + " chose \"" + c.line() + "\" at " + o.dialogue().id() + "/" + o.node() + " (" + c.pointer() + ")");
-        if (ctx != null && !c.actions().isEmpty()) ctx.dialogueActions(c.actions(), player);
+        if (ctx != null && !c.actions().isEmpty()) ctx.dialogueActions(c.actions(), player, o.dialogue().quest() == null);
         if (c.offer() != null) engine.startFromGiver(full(o.giver().mod(), c.offer()), player, o.npc());
         if (c.gotoNode() == null) {
             open.remove(player);
@@ -390,7 +390,7 @@ public final class Talks {
     private Instance context(Giver g, Dialogue d, String player) {
         String q = d.quest() != null ? d.quest() : g.offers().isEmpty() ? null : g.offers().get(0);
         Quest quest = q == null ? engine.anyQuestOf(g.mod()) : engine.quest(full(g.mod(), q));
-        if (quest == null) return null;
+        if (quest == null) return q == null ? engine.talkStandIn(g.mod(), player) : null;
         if (d.quest() != null) {
             Instance running = engine.runningFor(quest, quest.isShared() ? null : player);
             if (running != null) return running;

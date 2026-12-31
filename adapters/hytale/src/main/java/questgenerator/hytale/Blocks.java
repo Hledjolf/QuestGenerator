@@ -10,7 +10,8 @@ import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 /**
  * Reading and setting one block, for {@code place_block} (quest-format.md, section 8) and putting it back at cleanup.
  * The pattern HytalePrefabBuilder and Hal's Mapper use: the chunk section's {@link BlockSection}, and
- * {@link BlockOperations#setBlock}. On the world's thread, in a loaded chunk.
+ * {@link BlockOperations#setBlock}. In a loaded chunk. On the world's own thread it reads and sets at once; from any
+ * other, it reads the sections that world handed over and sends it the change ({@link Afar}).
  */
 final class Blocks {
     private Blocks() {}
@@ -23,23 +24,33 @@ final class Blocks {
         return sec != null && sec.isValid() ? sec : null;
     }
 
+    /** A section's blocks: looked up on the world's own thread, else as the world handed them over. */
+    private static BlockSection blocks(World w, int x, int y, int z) {
+        if (!w.isInThread()) return Afar.section(w, x, y, z);
+        Ref<ChunkStore> sec = section(w, x, y, z);
+        return sec == null ? null : w.getChunkStore().getStore().getComponent(sec, BlockSection.getComponentType());
+    }
+
     /**
      * Asks for the chunk holding a block to load, without waiting (no player may be near: a chest set before anyone
      * gets there, and headless runs). The caller tries again once it has.
      */
-    static void load(World w, int x, int y, int z) {
+    static java.util.concurrent.CompletableFuture<Ref<ChunkStore>> load(World w, int x, int y, int z) {
+        if (!w.isInThread()) {
+            Afar.send(w, () -> load(w, x, y, z));
+            return null;
+        }
         try {
-            w.getChunkStore().getChunkSectionReferenceAtBlockAsync(x, Math.max(0, Math.min(319, y)), z);
+            return w.getChunkStore().getChunkSectionReferenceAtBlockAsync(x, Math.max(0, Math.min(319, y)), z);
         } catch (RuntimeException e) {
-            // tried again later; a player walking near loads it anyway
+            return null; // tried again later; a player walking near loads it anyway
         }
     }
 
     /** The block's id ({@value #EMPTY} for air), or null when its chunk isn't loaded. */
     static String get(World w, int x, int y, int z) {
         try {
-            Ref<ChunkStore> sec = section(w, x, y, z);
-            BlockSection bs = sec == null ? null : w.getChunkStore().getStore().getComponent(sec, BlockSection.getComponentType());
+            BlockSection bs = blocks(w, x, y, z);
             if (bs == null) return null;
             BlockType bt = BlockType.getAssetMap().getAsset(bs.get(x, y, z));
             return bt == null ? EMPTY : bt.getId();
@@ -51,8 +62,7 @@ final class Blocks {
     /** 1 when the block is solid (something to stand on, or that blocks the way), 0 when not, -1 when not loaded. */
     static int solid(World w, int x, int y, int z) {
         try {
-            Ref<ChunkStore> sec = section(w, x, y, z);
-            BlockSection bs = sec == null ? null : w.getChunkStore().getStore().getComponent(sec, BlockSection.getComponentType());
+            BlockSection bs = blocks(w, x, y, z);
             if (bs == null) return -1;
             BlockType bt = BlockType.getAssetMap().getAsset(bs.get(x, y, z));
             return bt != null && bt.getMaterial() == com.hypixel.hytale.protocol.BlockMaterial.Solid ? 1 : 0;
@@ -64,8 +74,7 @@ final class Blocks {
     /** Which way the block faces, as the game's rotation index; 0 when its chunk isn't loaded. */
     static int facing(World w, int x, int y, int z) {
         try {
-            Ref<ChunkStore> sec = section(w, x, y, z);
-            BlockSection bs = sec == null ? null : w.getChunkStore().getStore().getComponent(sec, BlockSection.getComponentType());
+            BlockSection bs = blocks(w, x, y, z);
             return bs == null ? 0 : bs.getRotationIndex(x, y, z);
         } catch (RuntimeException e) {
             return 0;
@@ -119,6 +128,11 @@ final class Blocks {
 
     /** The same, facing a way ({@link #facing}). */
     static boolean set(World w, int x, int y, int z, String id, int facing) {
+        if (!w.isInThread()) {
+            // Sent to its world: it goes when the block is one the game has and its section is loaded.
+            if (blocks(w, x, y, z) == null || id != null && !EMPTY.equals(id) && !exists(id)) return false;
+            return Afar.send(w, () -> set(w, x, y, z, id, facing));
+        }
         try {
             Ref<ChunkStore> sec = section(w, x, y, z);
             String key = id == null || EMPTY.equals(id) ? BlockType.EMPTY_KEY : id;
@@ -127,6 +141,19 @@ final class Blocks {
             if (sec == null || index == Integer.MIN_VALUE || index < 0 || t == null) return false;
             return BlockOperations.setBlock(w.getChunkStore(), sec, x, y, z, index, t, facing, 0, 0);
         } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Whether the block here is a container, from any thread (by its type when it's another world's). */
+    static boolean isContainer(World w, int x, int y, int z) {
+        if (w.isInThread()) return container(w, x, y, z) != null;
+        try {
+            String id = get(w, x, y, z);
+            BlockType t = id == null ? null : BlockType.getAssetMap().getAsset(id);
+            return t != null && t.getBlockEntity() != null && t.getBlockEntity()
+                    .getComponent(com.hypixel.hytale.server.core.modules.block.components.ItemContainerBlock.getComponentType()) != null;
+        } catch (RuntimeException | LinkageError e) {
             return false;
         }
     }
@@ -155,6 +182,10 @@ final class Blocks {
      * playtest, s5.2: a stopped quest's filled chest dropped its treasure). The number of stacks taken. World thread.
      */
     static int emptyContainer(World w, int x, int y, int z) {
+        if (!w.isInThread()) {
+            Afar.send(w, () -> emptyContainer(w, x, y, z));
+            return 0;
+        }
         try {
             com.hypixel.hytale.server.core.inventory.container.ItemContainer c = container(w, x, y, z);
             if (c == null) return 0;

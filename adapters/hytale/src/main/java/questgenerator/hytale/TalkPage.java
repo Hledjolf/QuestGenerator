@@ -32,26 +32,48 @@ final class TalkPage extends InteractiveCustomUIPage<TalkPage.NoEvent> {
     /** Called with the answer picked ({@link TalkWindow#CLOSE} to close), on the page's thread. */
     private final IntConsumer picked;
     private volatile boolean closed;
+    /** Run when the page has closed, or couldn't be opened; it may be run more than once. */
+    private final Runnable gone;
+    /** When it was opened, and whether the player has been seen to have it: a click came back. */
+    private long opened;
+    private boolean seen;
+    private boolean again;
+    /**
+     * How soon after opening the client's "closed" is about the page before. A page that's closed and one opened right after it
+     * cross with the client's answer to the first, and the game takes that answer for whatever page is open when it comes.
+     */
+    private static final long CROSSING_MILLIS = 750;
 
-    private TalkPage(PlayerRef player, TalkWindow window, QuestGeneratorPlugin plugin, IntConsumer picked) {
+    private TalkPage(PlayerRef player, TalkWindow window, QuestGeneratorPlugin plugin, IntConsumer picked, Runnable gone) {
         super(player, CustomPageLifetime.CanDismiss, NoEvent.CODEC);
         this.window = window;
         this.plugin = plugin;
         this.picked = picked;
+        this.gone = gone;
     }
 
     /** Opens the window for a player, on the player's world thread. Null if the player isn't in a world. */
     static TalkPage open(PlayerRef player, TalkWindow window, QuestGeneratorPlugin plugin, IntConsumer picked) {
+        return open(player, window, plugin, picked, () -> { });
+    }
+
+    static TalkPage open(PlayerRef player, TalkWindow window, QuestGeneratorPlugin plugin, IntConsumer picked, Runnable gone) {
         Ref<EntityStore> ref = player.getReference();
         if (ref == null || !ref.isValid()) return null;
         World world = ref.getStore().getExternalData().getWorld();
-        TalkPage page = new TalkPage(player, window, plugin, picked);
+        TalkPage page = new TalkPage(player, window, plugin, picked, gone);
         Runnable r = () -> {
             Ref<EntityStore> now = player.getReference();
-            if (now == null || !now.isValid()) return;
-            Store<EntityStore> store = now.getStore();
-            Player p = store.getComponent(now, Player.getComponentType());
-            if (p != null) p.getPageManager().openCustomPage(now, store, page);
+            // They may have left, or gone to another world: its thread isn't this one.
+            Player p = now == null || !now.isValid() || now.getStore().getExternalData().getWorld() != world ? null
+                    : now.getStore().getComponent(now, Player.getComponentType());
+            if (p == null) {
+                page.closed = true;
+                gone.run();
+                return;
+            }
+            page.opened = System.currentTimeMillis();
+            p.getPageManager().openCustomPage(now, now.getStore(), page);
         };
         if (world.isInThread()) r.run();
         else world.execute(r);
@@ -68,7 +90,7 @@ final class TalkPage extends InteractiveCustomUIPage<TalkPage.NoEvent> {
 
     @Override
     public void build(Ref<EntityStore> ref, UICommandBuilder cmd, UIEventBuilder events, Store<EntityStore> store) {
-        cmd.append(TalkWindow.DOC);
+        cmd.append(window.document());
         try {
             UiTranslate.into(window.open(), cmd, events);
         } catch (RuntimeException e) {
@@ -78,6 +100,7 @@ final class TalkPage extends InteractiveCustomUIPage<TalkPage.NoEvent> {
 
     @Override
     public void handleDataEvent(Ref<EntityStore> ref, Store<EntityStore> store, String rawData) {
+        seen = true;
         String action;
         Map<String, Object> data = new LinkedHashMap<>();
         try {
@@ -115,7 +138,35 @@ final class TalkPage extends InteractiveCustomUIPage<TalkPage.NoEvent> {
 
     @Override
     public void onDismiss(Ref<EntityStore> ref, Store<EntityStore> store) {
+        if (crossed(ref, store)) return;
         closed = true;
         super.onDismiss(ref, store);
+        gone.run();
+    }
+
+    /**
+     * Whether this is the client's answer about the page before (see {@link #CROSSING_MILLIS}); then this one is opened again,
+     * once, as the game has already let go of it. Another page over it isn't that: the game lets go of a page before it tells it
+     * so, but tells it first when the client closed it.
+     */
+    private boolean crossed(Ref<EntityStore> ref, Store<EntityStore> store) {
+        if (again || seen || closed || System.currentTimeMillis() - opened > CROSSING_MILLIS) return false;
+        Player p = store.getComponent(ref, Player.getComponentType());
+        if (p == null || p.getPageManager().getCustomPage() != this) return false;
+        again = true;
+        plugin.questLog("window: opened again for " + HytaleHost.nameOf(playerRef.getUuid().toString()) + ", as the client's answer about the one before had closed it");
+        World world = store.getExternalData().getWorld();
+        world.execute(() -> {
+            Ref<EntityStore> now = playerRef.getReference();
+            Player there = now == null || !now.isValid() || now.getStore().getExternalData().getWorld() != world ? null
+                    : now.getStore().getComponent(now, Player.getComponentType());
+            if (there == null || there.getPageManager().getCustomPage() != null) {
+                closed = true;
+                gone.run();
+                return;
+            }
+            if (!closed) there.getPageManager().openCustomPage(now, now.getStore(), this);
+        });
+        return true;
     }
 }

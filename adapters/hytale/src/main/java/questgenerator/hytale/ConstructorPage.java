@@ -66,6 +66,17 @@ final class ConstructorPage extends InteractiveCustomUIPage<ConstructorPage.NoEv
     @Override
     public void build(Ref<EntityStore> ref, UICommandBuilder cmd, UIEventBuilder events, Store<EntityStore> store) {
         cmd.append(ConstructorWindow.DOC);
+        // In another world the first draw is read on the windows thread and sent after: this thread mustn't wait.
+        if (Elsewhere.onAnotherWorld()) {
+            owner.plugin().onWindows(() -> {
+                try {
+                    send(owner.plugin().onWorldAndWait(window::open));
+                } catch (RuntimeException e) {
+                    owner.warn("The constructor failed to draw: " + e);
+                }
+            });
+            return;
+        }
         try {
             UiOps ops = owner.plugin().onWorldAndWait(window::open);
             UiTranslate.into(ops, cmd, events);
@@ -91,6 +102,10 @@ final class ConstructorPage extends InteractiveCustomUIPage<ConstructorPage.NoEv
             return;
         }
         owner.plugin().questLog("constructor window: " + action + " " + data);
+        owner.plugin().offWorld(() -> event(action, data));
+    }
+
+    private void event(String action, Map<String, Object> data) {
         try {
             UiOps ops = owner.plugin().onWorldAndWait(() -> window.onEvent(action, data));
             if (owner.closing(player)) {

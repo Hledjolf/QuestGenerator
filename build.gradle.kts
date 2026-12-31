@@ -3,7 +3,7 @@
 // The layout and the checks follow CommandDeck's (read as a pattern, not a dependency).
 plugins { base }
 
-val releaseVersion = "1.2.0"
+val releaseVersion = "1.2.2"
 // ---- Dev build version, the same block as the ecosystem's other mods. An unreleased build is
 // <releaseVersion>+dev.<commit count>, worked out from git when the build runs. The commit, whether it's dirty, and
 // the build time go in build.json inside the jar. Dirty means uncommitted changes to tracked files, other than the
@@ -173,6 +173,8 @@ val markReady = tasks.register("markReady") {
     group = "verification"
     description = "Freezes a clean, tested dev jar in playtest/jars/ and writes ready: <version>."
     dependsOn(readyJar, buildRecord)
+    // It reads the test reports: so this run's tests, never an earlier run's left on disk.
+    dependsOn(allprojects.map { p -> p.tasks.withType<Test>() })
     onlyIf { !isReleaseBuild }
     doLast {
         val testTasks = readyProjects.flatMap { it.tasks.withType<Test>().toList() }
@@ -307,7 +309,8 @@ tasks.register<GradleBuild>("release") {
 }
 
 val hytaleJar = project(":adapters:hytale").tasks.named<Jar>("jar")
-val releaseDir = layout.projectDirectory.dir("release/$releaseVersion")
+// -PreleaseTo=<folder> writes them there instead: a dry run, for example into build/.
+val releaseDir = layout.projectDirectory.dir(findProperty("releaseTo")?.toString() ?: "release/$releaseVersion")
 
 // checkReleaseJar: the jar says the release version, carries the license, and has no playtest plans.
 val checkReleaseJar = tasks.register("checkReleaseJar") {

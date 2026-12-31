@@ -1,7 +1,9 @@
 package questgenerator.run;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import questgenerator.model.Node;
 
 /**
@@ -45,7 +47,19 @@ final class Lights {
         Instance in = a.instance();
         Node n = a.action();
         List<String> to = a.to().isEmpty() ? new ArrayList<>(in.participants()) : a.to();
-        highlights.add(new Highlight(in, n.text("alias"), List.copyOf(to), n.text("effect"), "quest_end".equals(n.text("until")) ? null : a.step()));
+        String until = "quest_end".equals(n.text("until")) ? null : a.step();
+        for (int k = 0; k < highlights.size(); k++) {
+            Highlight h = highlights.get(k);
+            if (h.in() != in || !h.alias().equals(n.text("alias")) || !java.util.Objects.equals(h.effect(), n.text("effect"))
+                    || !java.util.Objects.equals(h.step(), until)) continue;
+            // The same light again: for the players who don't see it yet.
+            Set<String> all = new LinkedHashSet<>(h.players());
+            if (!all.addAll(to)) return;
+            highlights.set(k, new Highlight(in, h.alias(), List.copyOf(all), h.effect(), until));
+            d.log(in, "highlight " + h.alias() + " for " + all.size() + " player(s)");
+            return;
+        }
+        highlights.add(new Highlight(in, n.text("alias"), List.copyOf(to), n.text("effect"), until));
         d.log(in, "highlight " + n.text("alias") + " for " + to.size() + " player(s)");
     }
 

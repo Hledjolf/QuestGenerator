@@ -360,7 +360,7 @@ final class Performs {
     }
 
     private void count(Instance in, Bound b, String player) {
-        d.engine().event(Event.of("perform", player).at(b.at().xyz()).forInstance(in.id, b.key()));
+        d.engine().event(Event.of("perform", player).at(b.at().xyz()).in(b.at().world()).forInstance(in.id, b.key()));
     }
 
     /**

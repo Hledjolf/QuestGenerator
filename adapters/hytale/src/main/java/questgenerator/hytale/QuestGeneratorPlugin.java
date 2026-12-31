@@ -58,6 +58,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
     /** The core's host: every quest decision; {@link #host} only reads and acts on the game. */
     private volatile questgenerator.run.Director director;
     private final Conversations conversations = new Conversations(this);
+    private final Offerings offerings = new Offerings(this);
     private final Guide guide = new Guide();
     private final Constructors constructors = new Constructors(this);
     /** Which quests each player tracks on screen, and the mirror into Hytale's tracker. */
@@ -103,7 +104,27 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         QuestGeneratorApi.publish(() -> engine, new QuestGeneratorApi.Runner() {
             @Override
             public <T> T call(Supplier<T> work) {
-                return engine == null ? work.get() : onWorldAndWait(work);
+                if (engine == null) return work.get();
+                // From another world's thread the call is answered there: waiting for the default world could hold
+                // both worlds still (one may be waiting for the other). The answer is read while the quests may be
+                // changing, so a read that trips over a change is tried once more.
+                if (Elsewhere.onAnotherWorld()) {
+                    try {
+                        return work.get();
+                    } catch (java.util.ConcurrentModificationException e) {
+                        return work.get();
+                    }
+                }
+                return onWorldAndWait(work);
+            }
+
+            @Override
+            public void post(Runnable work) {
+                if (engine != null && Elsewhere.onAnotherWorld()) afterwards(work);
+                else call(() -> {
+                    work.run();
+                    return null;
+                });
             }
         });
         questCommand = new QuestCommand(this);
@@ -136,6 +157,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         });
         getEventRegistry().registerGlobal(PlayerDisconnectEvent.class, (PlayerDisconnectEvent e) -> {
             String id = e.getPlayerRef().getUuid().toString();
+            Elsewhere.forget(id);
             onWorld(() -> {
                 constructors.left(id);
                 mirror.forget(id);
@@ -188,6 +210,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         QuestItemSlot.unregister();
         QuestProgressSlot.unregister();
         if (ticker != null) ticker.shutdownNow();
+        windows.shutdownNow();
         if (director != null) director.stopping();
         for (String p : mirror.players()) mirror.clear(p);
         if (engine != null) getLogger().atInfo().log("[QuestGenerator] %s", save());
@@ -263,6 +286,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                             java.util.List.of(new questgenerator.run.Talks.Option(1, "a", "k", true, null, 0),
                                     new questgenerator.run.Talks.Option(2, "b", null, false, "h", 5)), false, null);
                     int[] n = UiTranslate.translateCounts(new questgenerator.hytale.window.TalkWindow(k -> k, "Self-check", v).open());
+                    UiTranslate.translateCounts(questgenerator.hytale.window.TalkWindow.offer("Self-check", v).open());
                     questLog("dialogue window self-check: " + n[0] + " commands, " + n[1] + " bindings");
                 } catch (RuntimeException ex) {
                     warn("The dialogue window can't be drawn: " + ex);
@@ -282,6 +306,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 info(spells == null ? "SpellCrafter's casts: not reported (cast objectives are dormant)." : "SpellCrafter's casts: listening (API " + spells.version() + ").");
                 CustomAffordancesVerbs verbs = host.affordances();
                 info(verbs == null ? "CustomAffordances' verbs: not installed (perform objectives are dormant)." : "CustomAffordances' verbs: listening (API " + verbs.version() + ").");
+                info(HearsayOffers.register(() -> engine != null, offerings::open));
                 info("CommandDeck's loot rules: " + (host.loot() == null ? "not here (they came in 1.4.1): steps' drops are dormant." : "here."));
                 // Each quest that can't run here, and why (2026-11-16 playtest, s7.2: a dormant quest showed only in the Quest Log).
                 for (String line : starts(e).dormantLines(questIds())) questLog("boot: " + line);
@@ -299,8 +324,10 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             ticker.scheduleAtFixedRate(() -> onWorld(this::tick), 1, 1, TimeUnit.SECONDS);
             ticker.scheduleAtFixedRate(() -> onWorld(() -> {
                 HytaleHost h = host;
-                if (h != null) h.ownerPickups();
+                if (h != null) h.ownerPickups(HytaleHost.world());
             }), 250, 250, TimeUnit.MILLISECONDS);
+            // Players and NPCs in the other worlds, written down on their own worlds' threads (Elsewhere).
+            ticker.scheduleAtFixedRate(() -> Elsewhere.sweep(host), 200, 250, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
@@ -556,10 +583,11 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             host.sweep();
             director.sweep();
             conversations.tick(e);
+            offerings.tick();
             // Where each player stands, for reach (areas, places, routes).
             for (String p : host.online()) {
                 Pos pos = HytaleHost.posOf(p);
-                if (pos != null) e.event(Event.of("reach", p).at(pos.x(), pos.y(), pos.z()));
+                if (pos != null) e.event(Event.of("reach", p).at(pos.x(), pos.y(), pos.z()).in(pos.world()));
             }
             e.tick();
             track(e);
@@ -600,7 +628,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
                 continue;
             }
             questgenerator.run.Mapper.Found f = a.found().get(0);
-            String r = guide.place(g, new Pos(f.world(), f.x(), f.y(), f.z()), true);
+            String r = guide.place(g, new Pos(f.world(), f.x(), f.y(), f.z()), true, host.pendingRemoval::add);
             conversations.known(guide.npc(g.fullId()), g.npc().get("hytale"));
             questLog(r);
             save();
@@ -656,6 +684,10 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
      */
     void onWorld(Runnable r) {
         World w = HytaleHost.world();
+        // Handed over from another world's thread (a player there used an NPC, picked something up): that world
+        // writes down its players first, so the quests read what they hold now.
+        World from = w == null || w.isInThread() ? null : Elsewhere.current();
+        if (from != null) Elsewhere.look(from);
         Runnable safe = () -> {
             try {
                 r.run();
@@ -682,11 +714,16 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         }
     }
 
-    /** Runs on the default world's thread and waits for the answer (another mod's call, from any thread). */
+    /**
+     * Runs on the default world's thread and waits for the answer: from the default world's thread itself, or from
+     * a thread that isn't any world's. Never from another world's thread, which would stand still while it waits
+     * and could hold the default world still too: that's refused at once ({@link #offWorld} moves such work).
+     */
     <T> T onWorldAndWait(Supplier<T> work) {
         World w = HytaleHost.world();
         if (w == null) throw new IllegalStateException("no world");
         if (w.isInThread()) return work.get();
+        if (Elsewhere.current() != null) throw new IllegalStateException("asked from another world's thread, which mustn't wait for the default world");
         CompletableFuture<T> f = new CompletableFuture<>();
         w.execute(() -> {
             try {
@@ -705,6 +742,47 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         } catch (TimeoutException e) {
             throw new IllegalStateException("the world thread didn't answer within 10 seconds");
         }
+    }
+
+    /** Whether a player is in the default world (their windows' work is done on its thread). */
+    boolean isHome(PlayerRef p) {
+        World w = Elsewhere.worldOf(p == null ? null : p.getReference());
+        return w == null || w == HytaleHost.world();
+    }
+
+    /** Window work (the Quest Log's, the constructor's), on a thread that may wait for the default world. */
+    private final java.util.concurrent.ExecutorService windows = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "questgenerator-windows");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * Runs work that waits for the default world: here on the default world's thread or a thread that's no world's,
+     * otherwise (a window event from a player in another world) on the windows thread, so no world waits.
+     */
+    void offWorld(Runnable r) {
+        Runnable safe = () -> {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                warn("Failed off the world thread: " + e);
+            }
+        };
+        World c = Elsewhere.current();
+        if (c == null || c == HytaleHost.world()) safe.run();
+        else windows.execute(safe);
+    }
+
+    /** Always on the windows thread (work that waits for the default world, asked from the default world's own). */
+    void onWindows(Runnable r) {
+        windows.execute(() -> {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                warn("Failed off the world thread: " + e);
+            }
+        });
     }
 
     /** On the default world's thread, always as its next task: after what's being handled now, whoever is handling it. */
@@ -765,8 +843,28 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
             if (s == null) return "There's no world spawn.";
             p = new Pos(s.world(), s.x() + Guide.OFFSET[0], s.y() + Guide.OFFSET[1], s.z() + Guide.OFFSET[2]);
         }
-        conversations.forget(guide.npc(g.fullId()));
-        String r = guide.place(g, p, !here);
+        String old = guide.npc(g.fullId());
+        conversations.forget(old);
+        World to = HytaleHost.worldNamed(p.world());
+        if (to == null) return "There's no world " + p.world() + " to place it in.";
+        if (to != HytaleHost.world() || host.block(p.world(), (int) Math.floor(p.x()), (int) Math.floor(p.y()), (int) Math.floor(p.z())) == null) {
+            // Another world's NPC is spawned on that world's thread, and one where nobody is once its ground has loaded;
+            // what's recorded is written back on this one.
+            Pos at = p;
+            Afar.whenLoaded(to, p.x(), p.y(), p.z(), () -> {
+                String r = guide.place(g, at, !here, host.pendingRemoval::add);
+                String npc = guide.npc(g.fullId());
+                afterwards(() -> {
+                    conversations.known(npc, g.npc().get("hytale"));
+                    questLog("operator " + actor(player) + " placed a giver in " + at.world() + ": " + r);
+                    save();
+                    PlayerRef me = player == null ? null : HytaleHost.player(player);
+                    if (me != null) me.sendMessage(Message.raw(r));
+                });
+            });
+            return "Placing " + g.fullId() + " in " + p.world() + ".";
+        }
+        String r = guide.place(g, p, !here, host.pendingRemoval::add);
         conversations.known(guide.npc(g.fullId()), g.npc().get("hytale"));
         questLog("operator " + actor(player) + " placed a giver: " + r);
         save();
@@ -800,6 +898,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         if (engine == null) return "QuestGenerator is still starting.";
         QuestLogWindow w = new QuestLogWindow(() -> onWorldAndWait(() -> {
             Engine e = engine;
+            if (e == null) throw new IllegalStateException("QuestGenerator is reloading");
             if (only != null) {
                 Starts st = starts(e);
                 return new QuestLogWindow.Data(keep(QuestLog.active(e, player), only), keep(QuestLog.completed(e, player), only), List.of(),
@@ -862,7 +961,19 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
         });
         if (only != null) w.hideEmptyTabs();
         w.startOn(tab);
-        return QuestLogPage.open(p, w, this) ? null : "You aren't in a world.";
+        // The first draw's contents are read here, on the quests' thread; the page opens on the player's world's.
+        // From another world's thread (a command typed there) this is the default world's next task.
+        onWorld(() -> {
+            if (engine == null) return;
+            try {
+                w.prime(w.read());
+            } catch (RuntimeException ex) {
+                warn("The Quest Log couldn't be read: " + ex);
+                return;
+            }
+            if (!QuestLogPage.open(p, w, this)) questLog("Quest Log: " + HytaleHost.nameOf(player) + " isn't in a world");
+        });
+        return null;
     }
 
     private static List<QuestLog.Entry> keep(List<QuestLog.Entry> all, java.util.Set<String> only) {
@@ -874,7 +985,7 @@ public final class QuestGeneratorPlugin extends JavaPlugin {
     }
 
     /** The core's rules for starting quests from the Quest Log. */
-    private Starts starts(Engine e) {
+    Starts starts(Engine e) {
         java.util.Set<String> plans = shippedPlans;
         return new Starts(e, QuestCommand::operator, HytaleHost::translateFor, playtestIndex).withPlans((mod, plan) -> plans == null || plans.contains(mod + "/" + plan));
     }

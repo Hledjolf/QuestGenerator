@@ -37,11 +37,18 @@ final class Conversations {
 
     /** A giver NPC the world knows about (the Guide when it's placed, any giver once used). */
     void known(String npc, String role) {
-        if (npc != null && role != null) givers.put(npc, role);
+        if (npc != null && role != null) {
+            givers.put(npc, role);
+            // Where it stands is asked each tick (approach, walking off), from whichever world it's in.
+            Elsewhere.watch(npc);
+        }
     }
 
     void forget(String npc) {
-        if (npc != null) givers.remove(npc);
+        if (npc != null) {
+            givers.remove(npc);
+            Elsewhere.unwatch(npc);
+        }
     }
 
     /** From the chat thread: whether this line is an answer's number, which isn't broadcast. */

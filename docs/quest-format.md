@@ -10,7 +10,7 @@ compatibility: minor-adds
 
 The format of quest files for QuestGenerator, a Hytale mod. **This file is the format:** what a file may say and what it means. The JSON Schema `quest-format.schema.json`, beside it, checks the shape.
 
-**Stable since QuestGenerator 1.0.0** The rule is `minor-adds`:
+**Stable since QuestGenerator 1.0.0.** The rule is `minor-adds`:
 - **A 1.x version only adds:** new objective, action, condition and alias kinds, new optional fields, new values where a field lists them. Section 13 names what's already reserved for that.
 - **Nothing in 1.0 changes meaning or goes away within 1.x.** A field's default stays its default; an error code stays an error. Changing or removing anything needs 2.0.
 - **A quest that uses a 1.x addition says that version** in `format_version`, so an older QuestGenerator refuses it by name instead of half-running it (1.1).
@@ -350,7 +350,7 @@ Thing bodies:
 | `block` | `{ "block": "<game id>" }`, or `{ "match": [ { "block": "<game id>" }, { "tag": "<block tag registry entry>" }, ... ] }` |
 | `npc` | `{ "npc": "<game role id>" }`, or a description: `{ "match": [ { "npc": "<game role id>" }, { "tag": "<entity tag registry entry>" }, ... ], "spawn": "<game role id>" }`. `spawn` is the role used when the quest spawns one; a description without `spawn` can only be found (`fill: nearest`), and spawning it is refused (`invalid`) |
 
-A position is a list of numbers, as many as the game's coordinates, plus `world` (default: the default world): `{ "at": [120, 64, -40], "world": "default" }`.
+A position is a list of numbers, as many as the game's coordinates, plus `world`: `{ "at": [120, 64, -40], "world": "default" }`. **A binding's place that names no world is in the run's world** (since 1.2.2); before 1.2.2 it was the world called `default`. A run belongs to the world it started in: the giver's, or the player's when no giver started it. A shared quest's run is in the default world. So a quest that names no world runs unchanged in any world, an instanced one included.
 
 ## 5. Facts
 
@@ -396,10 +396,11 @@ Keyed by alias name. Every alias has a `kind`:
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `anchor` | `world-spawn`, `player`, `alias`, `place`, `site`, `prefab`, `nearest` | `world-spawn` | `player`: where the starting player was. `alias`: where another alias is (`of`). `place`: a fixed position from the binding's `places` (`place`). `site` and `prefab`: found by Hal's Mapper (below) |
+| `anchor` | `world-spawn`, `player`, `alias`, `place`, `site`, `prefab`, `nearest` | `world-spawn` | `world-spawn`: the spawn of the run's world (since 1.2.2). `player`: where the starting player was. `alias`: where another alias is (`of`). `place`: a fixed position from the binding's `places` (`place`). `site` and `prefab`: found by Hal's Mapper (below) |
 | `of` | alias name | | With `anchor: alias` |
 | `offset` | `[x, y, z]`, whole blocks | `[0, 0, 0]` | Moves the position from its anchor: `{ "anchor": "alias", "of": "treasure", "offset": [0, 1, 0] }` is the block above the treasure. With `anchor: player` or `anchor: place`, an offset across the ground only (`[12, 0, 0]`) stands on the nearest ground there that a player can walk to, by the spawn rule (6.1 `within`), once the area is loaded. An offset with a height is taken as written |
 | `place` | place name | | With `anchor: place`. A **qualified** name (`Hledjolf:CalendarSeasons/nativity`) is a place another mod registers at run time through QuestGenerator's API (`registerPlace`), such as the Nativity while it stands; while it isn't registered, the alias can't fill (dormant, or unfilled if `optional`) |
+| `world` (1.2.2) | a world's name | the run's world | Only with `anchor: place` and another mod's (qualified) place: **the place as registered in that world**, so an errand can cross worlds. Without it, the place is the one registered in the run's own world. With it, the quest can be started from any world, and is dormant while the place doesn't stand in the named world. A server older than 1.2.2 refuses the field. A quest writer leaves it out unless the quest crosses worlds, so the same quest runs on the Backlot, in a Village world or in an instance |
 | `site` | object | | With `anchor: site`: a query passed unchanged to Hal's Mapper's `findSites` (node types, depth, must contain a block class or fluid...; its contract `halsmapper.places` defines the keys). QuestGenerator doesn't read it |
 | `prefab` | list of prefab kinds | | With `anchor: prefab`: the nearest prefab of one of those kinds, from Hal's Mapper's prefab finder |
 | `near` | alias name | the quest's starting player | With `site`, `prefab` or `nearest`: search outward from this alias |

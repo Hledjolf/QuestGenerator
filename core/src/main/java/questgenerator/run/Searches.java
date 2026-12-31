@@ -104,17 +104,29 @@ final class Searches {
     /** Asks for a site, prefab or nearest thing for a location alias, once. */
     void find(Instance in, String name, Node a) {
         Mapper m = d.game.mapper();
-        if (m == null || !asked.add(key(in, name))) return;
-        Pos from = in.starter != null ? d.game.entityPos(in.starter) : null;
-        if (from == null) from = d.game.worldSpawn();
-        if (from == null) return;
+        if (m == null || asked.contains(key(in, name))) return;
+        // Outward from its near alias, in that alias's world, once it's filled; else in the run's own world: from its
+        // starter while they're in it, else from its spawn.
+        String near = a.text("near");
+        Pos from = near != null ? d.where(in, near) : in.starter != null ? d.game.entityPos(in.starter) : null;
+        if (near != null) {
+            if (from == null) return;
+        } else if (from == null || d.runWorld(in) != null && !d.runWorld(in).equals(from.world())) from = d.spawn(in);
+        // Its distance from the world's spawn can only be asked for once that's known.
+        boolean far = a.fields().get("site") instanceof Map<?, ?> s && s.containsKey("away_from_spawn");
+        if (from == null || far && d.game.worldSpawn(from.world()) == null && !from.world().equals(d.game.defaultWorld())) {
+            d.await(in, name, "the spawn of the world " + d.runWorld(in));
+            return;
+        }
+        asked.add(key(in, name));
+        String world = from.world();
         boolean excludes = a.fields().get("exclude") instanceof List<?> l && !l.isEmpty() || a.fields().get("exclude_reached") != null;
         // A site a route goes to asks for a few answers, for the next-site retry. Each one the provider checks is
         // reachable costs a path search, and a wide search for eight ran the game out of memory.
         boolean routed = in.quest.aliases().values().stream().anyMatch(r -> "route".equals(r.type()) && name.equals(r.text("to")));
         int limit = excludes ? EXCLUDE_ASK : routed ? SITE_TRIES : 1;
         Map<String, Object> site = queryFor(a.fields().get("site"), in.mode);
-        awayFrom(site, from.world(), d.game::worldSpawn);
+        awayFrom(site, world, () -> d.game.worldSpawn(world));
         Object h;
         try {
             h = switch (String.valueOf(a.text("anchor"))) {
@@ -376,7 +388,11 @@ final class Searches {
         int radius = n.whole("radius") == null ? 32 : (int) (long) n.whole("radius");
         String owner = markerOwner(in) + ("quest_end".equals(n.text("until")) ? ":quest" : ":step:" + a.step());
         List<String> to = a.to().isEmpty() ? new ArrayList<>(in.participants()) : a.to();
-        String label = d.text(to.isEmpty() ? null : to.get(0), in.quest.title());
+        if (to.isEmpty()) {
+            d.log(in, "marker " + n.text("alias") + ": nobody's in the quest yet; each gets it as they join");
+            return;
+        }
+        String label = d.text(to.get(0), in.quest.title());
         String id = m.marker(owner, to, found(p), label, exact, radius);
         d.log(in, "marker " + n.text("alias") + (id == null ? ": refused by Hal's Mapper" : " drawn (" + id + ")"));
     }
@@ -400,7 +416,10 @@ final class Searches {
         Mapper.Found at = known != null ? known : found(p);
         for (String player : a.to().isEmpty() ? new ArrayList<>(in.participants()) : a.to()) {
             Pos me = route ? d.game.entityPos(player) : null;
-            words.add(new Words(in, player, m.describe(at, style, player, me)));
+            // There's no way there on foot from another world: the place itself is described.
+            boolean way = me != null && me.world().equals(at.world());
+            String as = way || !route ? style : m.style(n.text("style") == null ? "riddle" : n.text("style"), false);
+            if (as != null) words.add(new Words(in, player, m.describe(at, as, player, way ? me : null)));
         }
     }
 

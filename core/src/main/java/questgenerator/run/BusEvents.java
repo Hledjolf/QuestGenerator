@@ -55,7 +55,7 @@ final class BusEvents {
                 Pos at = position(payload, null, world);
                 for (String p : credited(in, o.objective(), payload, world, who, at)) {
                     Event ev = Event.of("event", p).withId(type).forInstance(in.id, o.key());
-                    e.event(at == null ? ev : ev.at(at.xyz()));
+                    e.event(at == null ? ev : ev.at(at.xyz()).in(at.world()));
                 }
             }
         }

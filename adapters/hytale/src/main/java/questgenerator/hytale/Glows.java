@@ -33,6 +33,18 @@ final class Glows {
         PlayerRef p = HytaleHost.player(player);
         Ref<EntityStore> ref = p == null ? null : p.getReference();
         if (ref == null || !ref.isValid()) return false;
+        // A player in another world sees it from their world's thread, the only one that may read them.
+        if (!Elsewhere.here(ref)) {
+            Elsewhere.on(p, () -> {
+                Ref<EntityStore> now = p.getReference();
+                if (now != null && now.isValid() && Elsewhere.here(now)) send(now, x, y, z, effect);
+            });
+            return true;
+        }
+        return send(ref, x, y, z, effect);
+    }
+
+    private static boolean send(Ref<EntityStore> ref, double x, double y, double z, String effect) {
         try {
             ParticleUtil.spawnParticleEffect(effect == null ? DEFAULT : effect, x, y, z, 0f, 0f, 0f, 1f, null, null, List.of(ref), ref.getStore(), LIFETIME);
             return true;

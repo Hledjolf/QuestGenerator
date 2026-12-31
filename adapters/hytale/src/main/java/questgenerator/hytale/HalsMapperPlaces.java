@@ -19,6 +19,7 @@ import hledjolf.halsmapper.api.SiteRef;
 import hledjolf.halsmapper.api.SiteResult;
 import hledjolf.halsmapper.api.SiteText;
 import hledjolf.halsmapper.api.Viewers;
+import com.hypixel.hytale.server.core.universe.world.World;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -172,12 +173,70 @@ final class HalsMapperPlaces implements Mapper {
         return have.get(0);
     }
 
+    /** A running world by name; none until the running server says (tests have no worlds). */
+    static volatile java.util.function.Function<String, World> worlds = name -> null;
+
+    /** The world a question is about when its thread isn't this one: every call is made on the world's own thread. */
+    private static World away(String world) {
+        World w = worlds.apply(world);
+        return w == null || w.isInThread() ? null : w;
+    }
+
+    /** A question sent to another world: its handle there once it's asked, and the answer once it has come. */
+    private static final class Away {
+        final World world;
+        volatile Handle handle;
+        volatile Answer answer;
+        final java.util.concurrent.atomic.AtomicBoolean asking = new java.util.concurrent.atomic.AtomicBoolean();
+
+        Away(World world) {
+            this.world = world;
+        }
+    }
+
+    private static final Answer PENDING = new Answer("pending", List.of(), null, null);
+
+    private static Away ask(World w, java.util.function.Supplier<Object> question) {
+        Away a = new Away(w);
+        boolean sent = Afar.send(w, () -> {
+            try {
+                a.handle = (Handle) question.get();
+            } finally {
+                if (a.handle == null) a.answer = new Answer("failed", List.of(), null, "refused");
+            }
+        });
+        if (!sent) a.answer = new Answer("failed", List.of(), null, "worldNotLoaded");
+        return a;
+    }
+
+    /** What another world has answered so far; it's polled there, and the answer read here the next time. */
+    private Answer poll(Away a) {
+        if (a.answer != null) return a.answer;
+        if (a.handle != null && a.asking.compareAndSet(false, true)) {
+            boolean sent = Afar.send(a.world, () -> {
+                try {
+                    Answer r = poll(a.handle);
+                    if (r.done()) a.answer = r;
+                } finally {
+                    a.asking.set(false);
+                }
+            });
+            if (!sent) a.answer = new Answer("failed", List.of(), null, "worldNotLoaded");
+        }
+        return PENDING;
+    }
+
+    /** Worlds markers were sent to, whose removals have to come after them. */
+    private final java.util.Set<String> marked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     static Pos pos(String world, double x, double y, double z) {
         return new Pos(world, (int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
     }
 
     @Override
     public Object findSites(questgenerator.run.Pos from, Map<String, Object> query, int limit) {
+        World w = away(from.world());
+        if (w != null) return ask(w, () -> findSites(from.world(), from.x(), from.y(), from.z(), query, limit));
         return findSites(from.world(), from.x(), from.y(), from.z(), query, limit);
     }
 
@@ -189,6 +248,8 @@ final class HalsMapperPlaces implements Mapper {
 
     @Override
     public Object findPrefabs(questgenerator.run.Pos from, List<String> kinds, int limit) {
+        World w = away(from.world());
+        if (w != null) return ask(w, () -> findPrefabs(from.world(), from.x(), from.y(), from.z(), kinds, limit));
         return findPrefabs(from.world(), from.x(), from.y(), from.z(), kinds, limit);
     }
 
@@ -198,6 +259,8 @@ final class HalsMapperPlaces implements Mapper {
 
     @Override
     public Object findNearest(questgenerator.run.Pos from, Map<String, Object> query, int limit) {
+        World w = away(from.world());
+        if (w != null) return ask(w, () -> findNearest(from.world(), from.x(), from.y(), from.z(), query, limit));
         return findNearest(from.world(), from.x(), from.y(), from.z(), query, limit);
     }
 
@@ -210,6 +273,8 @@ final class HalsMapperPlaces implements Mapper {
     /** A route, asked with the alias's own query (its keys are Hal's Mapper's); checkpoints default to records. */
     @Override
     public Object findRoute(questgenerator.run.Pos from, questgenerator.run.Pos to, Map<String, Object> query) {
+        World w = away(from.world());
+        if (w != null) return ask(w, () -> findRoute(from.world(), from.x(), from.y(), from.z(), to.world(), to.x(), to.y(), to.z(), query));
         return findRoute(from.world(), from.x(), from.y(), from.z(), to.world(), to.x(), to.y(), to.z(), query);
     }
 
@@ -226,6 +291,8 @@ final class HalsMapperPlaces implements Mapper {
     }
 
     Object describe(Found at, String style, String player, double[] from, String fromWorld) {
+        World w = away(at.world());
+        if (w != null) return ask(w, () -> describe(at, style, player, from, fromWorld));
         SiteRef ref = new SiteRef(at.site(), new Pos(at.world(), at.x(), at.y(), at.z()));
         UUID who = player == null ? null : UUID.fromString(player);
         if (from != null) return places.describeRoute(pos(fromWorld, from[0], from[1], from[2]), ref, style, who);
@@ -234,6 +301,7 @@ final class HalsMapperPlaces implements Mapper {
 
     @Override
     public Answer poll(Object handle) {
+        if (handle instanceof Away a) return poll(a);
         PollResult r = places.poll((Handle) handle);
         PollStatus s = r.status();
         String status = s == PollStatus.PENDING ? "pending" : s == PollStatus.OK ? "ok" : s == PollStatus.NONE ? "none"
@@ -269,7 +337,10 @@ final class HalsMapperPlaces implements Mapper {
 
     @Override
     public void cancel(Object handle) {
-        places.cancel((Handle) handle);
+        if (handle instanceof Away a) Afar.send(a.world, () -> {
+            if (a.handle != null) places.cancel(a.handle);
+        });
+        else places.cancel((Handle) handle);
     }
 
     /**
@@ -287,6 +358,11 @@ final class HalsMapperPlaces implements Mapper {
     /** A marker for these players; returns its id, or null with the reason logged by the caller. */
     @Override
     public String marker(String owner, List<String> players, Found at, String label, boolean exact, int radius) {
+        World w = away(at.world());
+        if (w != null) {
+            marked.add(w.getName());
+            return Afar.send(w, () -> marker(owner, players, at, label, exact, radius)) ? "sent to the world " + w.getName() : null;
+        }
         List<UUID> ids = new ArrayList<>();
         for (String p : players) ids.add(UUID.fromString(p));
         Pos p = new Pos(at.world(), at.x(), at.y(), at.z());
@@ -299,6 +375,10 @@ final class HalsMapperPlaces implements Mapper {
 
     @Override
     public int removeMarkers(String ownerPrefix) {
+        for (String name : marked) {
+            World w = away(name);
+            if (w != null) Afar.send(w, () -> places.removeByOwner(ownerPrefix));
+        }
         return places.removeByOwner(ownerPrefix);
     }
 

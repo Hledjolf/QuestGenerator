@@ -87,9 +87,14 @@ public final class QuestLog {
 
     /**
      * Which way an objective's place is (a treasure with nothing pointing to it): its block position, and
-     * how far it is from the player in whole blocks, or -1 when the player's position isn't known.
+     * how far it is from the player in whole blocks, or -1 when the player's position isn't known or it's in
+     * another world, which {@code world} then names (null otherwise).
      */
-    public record Where(long x, long y, long z, long distance) {}
+    public record Where(long x, long y, long z, long distance, String world) {
+        public Where(long x, long y, long z, long distance) {
+            this(x, y, z, distance, null);
+        }
+    }
 
     /** A leaderboard's place: a participant (player id) and their {@code count_into} tally. */
     public record Rank(String player, long count) {}
@@ -340,11 +345,14 @@ public final class QuestLog {
         if (p == null || p.length < 3) return null;
         double[] me = e.host().playerPosition(player);
         long d = -1;
-        if (me != null && me.length >= 3) {
+        Pos at3 = e.host().aliasPlace(in, at);
+        String here = e.host().worldOf(player);
+        String other = at3 != null && here != null && !here.equals(at3.world()) ? at3.world() : null;
+        if (other == null && me != null && me.length >= 3) {
             double dx = p[0] - me[0], dy = p[1] - me[1], dz = p[2] - me[2];
             d = Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
         }
-        return new Where(Math.round(Math.floor(p[0])), Math.round(Math.floor(p[1])), Math.round(Math.floor(p[2])), d);
+        return new Where(Math.round(Math.floor(p[0])), Math.round(Math.floor(p[1])), Math.round(Math.floor(p[2])), d, other);
     }
 
     private static Line line(Engine e, Instance in, Node o, long progress, long target, String player) {

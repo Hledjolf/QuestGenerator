@@ -21,6 +21,12 @@ talk.prompt = Say a word in [brackets], or type an answer's number.
 
 
 
+talk.other_world = That quest isn't in this world.
+talk.other_world_named = That quest is in another world: {worlds}.
+offer.accept = Accept
+offer.accept_mode = Accept: {mode}
+offer.not_now = Not now
+offer.gone = That quest isn't loaded any more.
 talk.dormant = That quest needs another mod this server doesn't have.
 
 
@@ -425,7 +431,8 @@ sample.15.break = Break it and see: smash the first barrel.
 sample.15.break.show = Break the first barrel
 sample.15.break.hint = Hit the first barrel by the beam until it breaks. What the quest hid falls out on the ground.
 sample.15.break.found = Something falls out of the pieces. The rest must be in the rock it came from.
-sample.15.sift = Break grey stone: about every second block has a bone fragment for you.
+sample.15.sift = Break six blocks of grey stone: about every second one has a bone fragment for you.
+sample.15.dig.show = Grey stone broken
 sample.15.sift.show = Bone fragments found
 sample.15.sift.hint = Break grey stone with a pickaxe, and pick up what drops. Nobody else gets bones from it.
 sample.15.reward = A sample, finished
@@ -476,6 +483,7 @@ log.not_given_again = You can't have your {item} again now: {why}
 log.lost_on_ground = Have you looked where you lost it? A beam marks your {item}, lying on the ground. Press the button again for a new one.
 log.lost_in_container = Have you checked this {container}? A beam marks it, and your {item} is inside. Press the button again for a new one.
 log.said = (only you see this) {text}
+log.world_gone = The place this quest was in is gone, so the quest has ended.
 log.no_place = Couldn't find a place for this quest. Try again, or somewhere else.
 log.not_mapped = Nothing suitable has been mapped near you yet: explore a little and try again.
 

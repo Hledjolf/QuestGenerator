@@ -361,7 +361,7 @@ public final class Starts {
     /** Start over in the Quest Log, after the player said they're sure. */
     public Outcome startOver(String quest, String player, String playerName) {
         String why = Recover.startOver(e, quest, player);
-        return new Outcome(why == null ? null : text.apply(player, why), why == null ? "quest log: " + playerName + " started " + quest + " over" : null);
+        return new Outcome(why == null ? null : words(quest, player, why), why == null ? "quest log: " + playerName + " started " + quest + " over" : null);
     }
 
     /** "I lost my ..." in the Quest Log: what to tell the player. */
@@ -392,6 +392,11 @@ public final class Starts {
     private String words(String id, String player, String key) {
         if (key == null) return null;
         if (Engine.CHAIN.equals(key)) return chain(id, player);
+        if (Engine.OTHER_WORLD.equals(key)) {
+            List<String> worlds = e.worldsFor(e.quest(id), player);
+            if (worlds.isEmpty() || worlds.contains("?")) return text.apply(player, key);
+            return Text.fill(text.apply(player, "questgenerator.talk.other_world_named"), n -> "worlds".equals(n) ? String.join(", ", worlds) : null);
+        }
         // A quest whose "requires" is what's in the way says so itself, with its hint (11).
         Quest q = e.quest(id);
         String hint = NOT_YET.equals(key) && q != null && q.availability().requires() != null ? q.availability().requires().hint() : null;
@@ -448,6 +453,28 @@ public final class Starts {
             String why = e.accept(quest, player, mode);
             if (why != null) return new Outcome(Engine.CHAIN.equals(why) ? chain(quest, player) : text.apply(player, why), null);
             return new Outcome(null, "quest log: " + playerName + " accepted " + quest + (mode == null ? "" : " (" + mode + ")"));
+        } catch (RuntimeException ex) {
+            return new Outcome("Couldn't accept it: " + ex.getMessage(), null);
+        }
+    }
+
+    /** One quest as it's offered to a player now, with why it can't be, or null when it isn't loaded. */
+    Offer one(String quest, String player) {
+        Quest q = e.quest(quest);
+        if (q == null) return null;
+        String why = dormant(quest, "Not available on this server: ");
+        return offer(q, why != null ? why : unavailable(quest, player), player);
+    }
+
+    /** Accept in an offer's own window ({@link Offering}): as from a giver, who may be null. */
+    Outcome take(String quest, String mode, String player, String playerName, String npc) {
+        if (e.quest(quest) == null) return new Outcome("That quest isn't loaded any more.", null);
+        if (on(quest, player)) return new Outcome(null, null);
+        String why = unavailable(quest, player);
+        if (why != null) return new Outcome(why, null);
+        try {
+            Instance i = e.startFromGiver(quest, player, npc, mode);
+            return new Outcome(i == null ? "It's already running." : null, "offer: " + playerName + " accepted " + quest + (mode == null ? "" : " (" + mode + ")"));
         } catch (RuntimeException ex) {
             return new Outcome("Couldn't accept it: " + ex.getMessage(), null);
         }

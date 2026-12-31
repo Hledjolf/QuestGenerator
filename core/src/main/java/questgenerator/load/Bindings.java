@@ -98,7 +98,7 @@ final class Bindings {
             p.invalid(at == null ? null : "at", "a place's \"at\" is a position: a list of numbers, one per coordinate");
             coords = null;
         }
-        String world = p.has("world") ? p.str("world", true) : "default";
+        String world = p.has("world") ? p.str("world", true) : null; // the run's own world
         p.raw("world");
         p.finish();
         return coords == null ? null : new Binding.Place(coords, world);

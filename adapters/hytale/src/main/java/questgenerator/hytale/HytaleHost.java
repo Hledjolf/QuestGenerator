@@ -28,6 +28,7 @@ import com.hypixel.hytale.server.core.modules.time.WorldTimeResource;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
+import com.hypixel.hytale.server.core.universe.world.chunk.section.EntitySection;
 import com.hypixel.hytale.server.core.universe.world.chunk.heightmap.HeightmapColumn;
 import com.hypixel.hytale.server.core.universe.world.spawn.ISpawnProvider;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
@@ -115,6 +116,21 @@ final class HytaleHost implements Game {
     static String onlineNameOf(String player) {
         PlayerRef p = player(player);
         return p == null ? null : p.getUsername();
+    }
+
+    /** A world by name: the default one for null or its own name. */
+    static World worldNamed(String name) {
+        World home = world();
+        if (name == null || home != null && home.getName().equals(name)) return home;
+        Universe u = Universe.get();
+        return u == null ? null : u.getWorld(name);
+    }
+
+    /** Whether a player is online in a world whose thread this isn't (their items are read from {@link Elsewhere}). */
+    static boolean elsewhere(String player) {
+        PlayerRef p = player(player);
+        Ref<EntityStore> ref = p == null ? null : p.getReference();
+        return ref != null && ref.isValid() && !Elsewhere.here(ref);
     }
 
     static World world() {
@@ -220,6 +236,17 @@ final class HytaleHost implements Game {
         if (lib == null) return Tri.UNKNOWN;
         Context about = new Context(subject, null, Map.of(), Map.of(), 0);
         if (here != null) about = about.at(new hledjolf.conditions.api.Position(here.world(), here.x(), here.y(), here.z()));
+        Tri now = answer(lib, json, about);
+        if (now != Tri.UNKNOWN) return now;
+        // Another mod may only be able to answer about a block or a creature on its own world's thread: asked there then.
+        Pos spot = here != null ? here : subject == null ? null : posOf(subject);
+        World there = spot == null ? null : worldNamed(spot.world());
+        if (there == null || there.isInThread()) return now;
+        Context asked = about;
+        return Afar.ask(there, "condition " + json + " " + subject + (here == null ? "" : " " + here.text()), Tri.UNKNOWN, () -> answer(lib, json, asked));
+    }
+
+    private static Tri answer(Conditions lib, String json, Context about) {
         Evaluation e = lib.evaluate(json, about);
         return switch (e.answer()) {
             case TRUE -> Tri.TRUE;
@@ -258,7 +285,7 @@ final class HytaleHost implements Game {
         @Override
         public void fill(List<String> kits, String world, int x, int y, int z, String why, String forMod, Size size,
                 java.util.function.Consumer<String> done) {
-            rewards.fill(kits, world, x, y, z, why, forMod, size, problem -> plugin.onWorld(() -> done.accept(problem)));
+            inWorld(world, () -> rewards.fill(kits, world, x, y, z, why, forMod, size, problem -> plugin.onWorld(() -> done.accept(problem))));
         }
 
         @Override
@@ -268,7 +295,13 @@ final class HytaleHost implements Game {
 
         @Override
         public void fill(List<String> kits, String world, int x, int y, int z, String why, String forMod, java.util.function.Consumer<String> done) {
-            rewards.fill(kits, world, x, y, z, why, forMod, problem -> plugin.onWorld(() -> done.accept(problem)));
+            inWorld(world, () -> rewards.fill(kits, world, x, y, z, why, forMod, problem -> plugin.onWorld(() -> done.accept(problem))));
+        }
+
+        /** A container is filled on its own world's thread: from another, the filling would wait for it. */
+        private void inWorld(String world, Runnable fill) {
+            World w = worldNamed(world);
+            if (w == null || w.isInThread() || !Afar.send(w, fill)) fill.run();
         }
     };
 
@@ -393,6 +426,7 @@ final class HytaleHost implements Game {
     HalsMapperPlaces halsMapper() {
         if (!halsMapperLooked) {
             try {
+                HalsMapperPlaces.worlds = HytaleHost::worldNamed;
                 halsMapper = HalsMapperPlaces.find();
             } catch (LinkageError e) {
                 halsMapper = null;
@@ -512,7 +546,7 @@ final class HytaleHost implements Game {
     @Override
     public long count(String player, Predicate<String> item) {
         ItemContainer inv = inventory(player);
-        if (inv == null) return -1;
+        if (inv == null) return elsewhere(player) ? Elsewhere.count(player, item) : -1;
         long n = 0;
         for (short s = 0; s < inv.getCapacity(); s++) {
             ItemStack st = inv.getItemStack(s);
@@ -524,7 +558,7 @@ final class HytaleHost implements Game {
     @Override
     public long take(String player, Predicate<String> item, long want) {
         ItemContainer inv = inventory(player);
-        if (inv == null) return -1;
+        if (inv == null) return elsewhere(player) ? Elsewhere.take(player(player), item, want) : -1;
         long left = want;
         for (short s = 0; s < inv.getCapacity() && left > 0; s++) {
             ItemStack st = inv.getItemStack(s);
@@ -542,7 +576,10 @@ final class HytaleHost implements Game {
      */
     static void untag(String player) {
         ItemContainer inv = inventory(player);
-        if (inv == null) return;
+        if (inv == null) {
+            if (elsewhere(player)) Elsewhere.on(player(player), () -> untag(player));
+            return;
+        }
         for (short s = 0; s < inv.getCapacity(); s++) {
             ItemStack st = inv.getItemStack(s);
             if (st == null || st.isEmpty() || st.getFromMetadataOrNull(SPAWN_KEY, Codec.STRING) == null) continue;
@@ -558,10 +595,11 @@ final class HytaleHost implements Game {
         }
     }
 
+    /** A player's whole inventory, on their own world's thread only; null on any other (see {@link Elsewhere}). */
     static ItemContainer inventory(String player) {
         PlayerRef p = player(player);
         Ref<EntityStore> ref = p == null ? null : p.getReference();
-        if (ref == null || !ref.isValid()) return null;
+        if (ref == null || !ref.isValid() || !Elsewhere.here(ref)) return null;
         try {
             return InventoryComponent.getCombined(ref.getStore(), ref, InventoryComponent.EVERYTHING);
         } catch (RuntimeException e) {
@@ -581,11 +619,18 @@ final class HytaleHost implements Game {
         if (w == null || uuid == null) return null;
         try {
             Ref<EntityStore> ref = w.getEntityRef(UUID.fromString(uuid));
+            PlayerRef p = null;
             if (ref == null || !ref.isValid()) {
-                PlayerRef p = player(uuid);
+                p = player(uuid);
                 ref = p == null ? null : p.getReference();
             }
-            if (ref == null || !ref.isValid()) return null;
+            if (ref == null || !ref.isValid()) {
+                if (p != null) return null;
+                Elsewhere.watch(uuid); // it may be in another world, which looks for it from now on
+                return Elsewhere.npc(uuid);
+            }
+            // A player in another world: from what Hytale keeps on the player, as their store is that world's.
+            if (!Elsewhere.here(ref)) return p != null ? Elsewhere.where(p) : Elsewhere.npc(uuid);
             TransformComponent t = ref.getStore().getComponent(ref, TransformComponent.getComponentType());
             if (t == null) return null;
             Vector3d v = t.getPosition();
@@ -606,6 +651,42 @@ final class HytaleHost implements Game {
         return w == null ? null : w.getName();
     }
 
+    /** The other worlds' spawn points, by name and id, each read once when a quest first asks. */
+    private static final Map<String, Pos> spawns = new ConcurrentHashMap<>();
+    private static final Set<String> spawnsAsked = ConcurrentHashMap.newKeySet();
+
+    @Override
+    public Pos worldSpawn(String world) {
+        World w = worldNamed(world);
+        if (w == null) return null;
+        if (w == world()) return spawnPoint();
+        String key = w.getName() + " " + w.getWorldConfig().getUuid();
+        Pos p = spawns.get(key);
+        if (p == null && spawnsAsked.add(key)) {
+            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                Pos read = readSpawn(w, this::log);
+                spawns.put(key, read != null ? read : new Pos(w.getName(), 0, groundY(w, 0, 0, 100), 0));
+            });
+        }
+        return p;
+    }
+
+    @Override
+    public boolean hasWorld(String world) {
+        return worldNamed(world) != null;
+    }
+
+    @Override
+    public boolean worldGone(String world) {
+        Universe u = Universe.get();
+        if (u == null || worldNamed(world) != null) return false;
+        try {
+            return !u.isWorldLoadable(world);
+        } catch (RuntimeException e) {
+            return false; // a name the game can't look up: it isn't known to be gone
+        }
+    }
+
     /** The default world's spawn point, read once at boot ({@link #readWorldSpawn}). */
     private static volatile Pos spawn;
 
@@ -618,33 +699,41 @@ final class HytaleHost implements Game {
     /** Asks the world's spawn provider where players spawn. Not on the world thread: it may wait for it. */
     static void readWorldSpawn(java.util.function.Consumer<String> log) {
         World w = world();
-        if (w == null) return;
+        Pos p = w == null ? null : readSpawn(w, log);
+        if (p != null) {
+            spawn = p;
+            log.accept("World spawn at " + p.text());
+        }
+    }
+
+    private static Pos readSpawn(World w, java.util.function.Consumer<String> log) {
         try {
             ISpawnProvider sp = w.getWorldConfig().getSpawnProvider();
             Transform t = sp == null ? null : sp.getSpawnPointAsync(w, new UUID(0, 0)).get(30, java.util.concurrent.TimeUnit.SECONDS);
             if (t != null) {
                 Vector3d v = t.getPosition();
-                spawn = new Pos(w.getName(), v.x, v.y, v.z);
-                log.accept("World spawn at " + spawn.text());
+                return new Pos(w.getName(), v.x, v.y, v.z);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException | RuntimeException e) {
-            log.accept("Can't read the world's spawn point (" + e + "): quests anchored to it use 0, ground, 0");
+            log.accept("Can't read the spawn point of the world " + w.getName() + " (" + e + "): quests anchored to it use 0, ground, 0");
         }
+        return null;
     }
 
     @Override
     public double groundY(String world, double x, double z, double fallback) {
-        World w = world();
-        return w == null || !w.getName().equals(world) ? fallback : groundY(w, x, z, fallback);
+        World w = worldNamed(world);
+        return w == null ? fallback : groundY(w, x, z, fallback);
     }
 
     /** The ground's height at a column, if its chunk is loaded; otherwise {@code fallback}. */
     static double groundY(World w, double x, double z, double fallback) {
         try {
             long idx = ChunkUtil.indexChunkFromBlock((int) Math.floor(x), (int) Math.floor(z));
-            HeightmapColumn col = w.getChunkStore().getChunkComponent(idx, HeightmapColumn.getComponentType());
+            HeightmapColumn col = w.isInThread() ? w.getChunkStore().getChunkComponent(idx, HeightmapColumn.getComponentType())
+                    : Afar.heights(w, (int) Math.floor(x), (int) Math.floor(z));
             if (col == null) return fallback;
             int h = col.getCollisionHeight((int) Math.floor(x) & 31, (int) Math.floor(z) & 31);
             return h > 0 ? h + 1 : fallback;
@@ -655,27 +744,21 @@ final class HytaleHost implements Game {
 
     @Override
     public Pos standing(Pos from, double tx, double tz, double within) {
-        World w = world();
-        if (w == null || !w.getName().equals(from.world())) return null;
+        World w = worldNamed(from.world());
+        if (w == null) return null;
         Vector3d p = stand(w, from, tx, tz, within);
         return new Pos(from.world(), p.x(), p.y(), p.z());
     }
 
     @Override
     public int[] floorNear(String world, int x, int y, int z) {
-        World w = world(world);
+        World w = worldNamed(world);
         if (w == null) return null;
         try {
             return Standing.nearestStand((bx, by, bz) -> Blocks.solid(w, bx, by, bz), x, y, z);
         } catch (RuntimeException e) {
             return null;
         }
-    }
-
-    /** The default world, if it's this one (quests act in the default world only in 1.0.x). */
-    private static World world(String name) {
-        World w = world();
-        return w != null && w.getName().equals(name) ? w : null;
     }
 
     // ---- spawning -----------------------------------------------------------------------------------------
@@ -688,14 +771,29 @@ final class HytaleHost implements Game {
 
     @Override
     public String spawnNpc(String role, Pos at, double tx, double tz, double within) {
-        World w = world();
+        World w = worldNamed(at.world());
         if (w == null) return null;
-        return spawnAt(role, w, stand(w, at, tx, tz, within));
+        if (w.isInThread()) return spawnAt(role, w, stand(w, at, tx, tz, within), null);
+        // Another world's: made on its own thread, under an id given now.
+        UUID id = UUID.randomUUID();
+        Elsewhere.expect(id.toString(), role, new Pos(w.getName(), tx, at.y(), tz));
+        Afar.whenLoaded(w, tx, at.y(), tz, () -> sent(id, role, w, spawnAt(role, w, stand(w, at, tx, tz, within), id)));
+        return id.toString();
+    }
+
+    /** On another world's thread: a spawn sent there was made, or wasn't (the quest is told it's gone). */
+    private void sent(UUID id, String what, World w, String made) {
+        Elsewhere.came(id.toString(), made != null);
+        if (made != null) return;
+        log("couldn't spawn " + what + " in the world " + w.getName());
+        plugin.later(() -> {
+            if (plugin.engine() != null) plugin.engine().spawnGone(id.toString());
+        });
     }
 
     @Override
     public boolean onFoot(Pos at, double tx, double tz, double within) {
-        World w = world();
+        World w = worldNamed(at.world());
         return w != null && onFoot(w, at, tx, tz, within) != null;
     }
 
@@ -704,6 +802,7 @@ final class HytaleHost implements Game {
         PlayerRef p = player(player);
         Ref<EntityStore> ref = p == null ? null : p.getReference();
         if (ref == null || !ref.isValid()) return null;
+        if (!Elsewhere.here(ref)) return Elsewhere.hand(player);
         ItemStack hand = com.hypixel.hytale.server.core.inventory.InventoryComponent.getItemInHand(ref.getStore(), ref);
         return hand == null || hand.isEmpty() ? null : hand.getItemId();
     }
@@ -718,12 +817,22 @@ final class HytaleHost implements Game {
 
     @Override
     public String spawnItem(String item, Pos at, double x, double z, String owner) {
-        World w = world();
+        World w = worldNamed(at.world());
         if (w == null) return null;
+        if (w.isInThread()) return dropItem(w, item, at, x, z, owner, null);
+        UUID id = UUID.randomUUID();
+        Elsewhere.expect(id.toString(), null, new Pos(w.getName(), x, at.y(), z));
+        Afar.whenLoaded(w, x, at.y(), z, () -> sent(id, item, w, dropItem(w, item, at, x, z, owner, id)));
+        return id.toString();
+    }
+
+    /** Drops a quest item on its world's thread, under this id if one is given; its id, or null. */
+    private static String dropItem(World w, String item, Pos at, double x, double z, String owner, UUID as) {
         Store<EntityStore> s = w.getEntityStore().getStore();
         Vector3d p = new Vector3d(x, groundY(w, x, z, at.y()) + 0.25, z);
         Holder<EntityStore> h = ItemComponent.generateItemDrop(s, new ItemStack(item, 1), p, Rotation3f.IDENTITY, 0f, 0f, 0f);
         if (h == null) return null;
+        if (as != null) h.putComponent(UUIDComponent.getComponentType(), new UUIDComponent(as));
         UUID id = h.getComponent(UUIDComponent.getComponentType()).getUuid();
         ItemComponent ic = h.getComponent(ItemComponent.getComponentType());
         ItemStack st = ic.getItemStack().withMetadata(SPAWN_KEY, new BsonString(id.toString()));
@@ -743,10 +852,10 @@ final class HytaleHost implements Game {
      * Gives each owner-only quest item to its owner once they stand by it, as the game's own pickup would: the stack
      * keeps its spawn tag, so the inventory change counts it. Run on the world thread, a few times a second.
      */
-    void ownerPickups() {
-        World w = world();
-        if (w == null) return;
+    void ownerPickups(World w) {
+        if (w == null || !w.isInThread()) return;
         Store<EntityStore> s = w.getEntityStore().getStore();
+        if (s.isShutdown()) return; // the server is stopping
         List<Ref<EntityStore>> owned = new ArrayList<>();
         try {
             s.forEachChunk(com.hypixel.hytale.component.query.Query.and(ItemComponent.getComponentType(), PreventPickup.getComponentType()), (chunk, buffer) -> {
@@ -787,9 +896,10 @@ final class HytaleHost implements Game {
 
     @Override
     public List<String[]> npcsNear(Pos at, long within) {
-        World w = world(at.world());
+        World w = worldNamed(at.world());
         NPCPlugin np = NPCPlugin.get();
         if (w == null || np == null) return null;
+        if (!w.isInThread()) return Afar.ask(w, "npcs " + within + " " + at.text(), null, () -> npcsNear(at, within));
         Store<EntityStore> store = w.getEntityStore().getStore();
         var index = store.getResource(np.getNpcSpatialResource());
         List<Ref<EntityStore>> found = new ArrayList<>();
@@ -818,8 +928,10 @@ final class HytaleHost implements Game {
                 : ref.getStore().getComponent(ref, com.hypixel.hytale.server.npc.components.NPCComponent.getComponentType());
     }
 
+    /** An entity of the world whose thread this is (the default world's on any other). */
     private static Ref<EntityStore> loaded(String uuid) {
-        World w = world();
+        World c = Elsewhere.current();
+        World w = c != null ? c : world();
         try {
             return w == null || uuid == null ? null : w.getEntityRef(UUID.fromString(uuid));
         } catch (RuntimeException e) {
@@ -830,12 +942,18 @@ final class HytaleHost implements Game {
     @Override
     public String role(String entity) {
         com.hypixel.hytale.server.npc.components.NPCComponent e = npc(loaded(entity));
-        return e == null ? null : e.getRoleName();
+        return e == null ? Elsewhere.role(entity) : e.getRoleName();
     }
 
     /** The game's own role change, as taming uses it: the same entity, where it stands, with the new role's looks. */
     @Override
     public String swapRole(String entity, String role) {
+        Pos there = loaded(entity) == null && Elsewhere.role(entity) != null ? Elsewhere.npc(entity) : null;
+        World far = there == null ? null : worldNamed(there.world());
+        if (far != null && !far.isInThread()) {
+            NPCPlugin known = NPCPlugin.get();
+            return known != null && known.hasRoleName(role) && Afar.send(far, () -> swapRole(entity, role)) ? entity : null;
+        }
         Ref<EntityStore> ref = loaded(entity);
         com.hypixel.hytale.server.npc.components.NPCComponent e = npc(ref);
         NPCPlugin np = NPCPlugin.get();
@@ -855,8 +973,9 @@ final class HytaleHost implements Game {
      */
     @Override
     public ItemSpot findItem(String item, Pos near, double within) {
-        World w = world(near.world());
+        World w = worldNamed(near.world());
         if (w == null || item == null) return null;
+        if (!w.isInThread()) return Afar.ask(w, "item " + item + " " + within + " " + near.text(), null, () -> findItem(item, near, within));
         double[] best = {within * within};
         ItemSpot[] out = {null};
         try {
@@ -913,8 +1032,9 @@ final class HytaleHost implements Game {
      */
     @Override
     public int creaturesOf(Pos at) {
-        World w = world(at.world());
+        World w = worldNamed(at.world());
         if (w == null) return -1;
+        if (!w.isInThread()) return Afar.ask(w, "creatures " + at.text(), -1, () -> creaturesOf(at));
         int[] out = {-1};
         double[] best = {MARKER_WITHIN};
         w.getEntityStore().getStore().forEachChunk(com.hypixel.hytale.server.spawning.spawnmarkers.SpawnMarkerEntity.getComponentType(), (chunk, buffer) -> {
@@ -951,10 +1071,12 @@ final class HytaleHost implements Game {
     @Override
     public void remove(String uuid) {
         if (!removeNow(uuid)) pendingRemoval.add(uuid);
+        Elsewhere.unwatch(uuid);
     }
 
     static boolean removeNow(String uuid) {
-        World w = world();
+        World c = Elsewhere.current();
+        World w = c != null ? c : world();
         if (w == null) return false;
         try {
             Ref<EntityStore> ref = w.getEntityRef(UUID.fromString(uuid));
@@ -968,6 +1090,11 @@ final class HytaleHost implements Game {
 
     /** Each tick: spawns and nameplates waiting for their chunk to load. */
     void sweep() {
+        sweepHere();
+    }
+
+    /** The same for the world whose thread this is. */
+    void sweepHere() {
         pendingRemoval.removeIf(HytaleHost::removeNow);
         pendingRoles.entrySet().removeIf(e -> pendingRemoval.contains(e.getKey()) || swapRole(e.getKey(), e.getValue()) != null);
         pendingNameplates.entrySet().removeIf(e -> nameplateNow(e.getKey(), e.getValue()));
@@ -978,9 +1105,10 @@ final class HytaleHost implements Game {
 
     /** Spawns an NPC of a role at a spot (with {@code ground}, standing on reachable ground near it); its id, or null. */
     static String spawnRole(String role, Pos at, boolean ground) {
-        World w = world();
-        if (w == null) return null;
-        return spawnAt(role, w, ground ? stand(w, at, at.x(), at.z(), GIVER_WITHIN) : new Vector3d(at.x(), at.y(), at.z()));
+        // In the world the spot names, from that world's own thread (a giver placed in another world).
+        World w = worldNamed(at.world());
+        if (w == null || !w.isInThread()) return null;
+        return spawnAt(role, w, ground ? stand(w, at, at.x(), at.z(), GIVER_WITHIN) : new Vector3d(at.x(), at.y(), at.z()), null);
     }
 
     /**
@@ -1003,15 +1131,40 @@ final class HytaleHost implements Game {
         }
     }
 
-    private static String spawnAt(String role, World w, Vector3d p) {
+    static boolean hasRole(String role) {
+        NPCPlugin np = NPCPlugin.get();
+        return np != null && np.hasRoleName(role);
+    }
+
+    /** Spawns an NPC on its world's thread, under this id if one is given; its id, or null. */
+    private static String spawnAt(String role, World w, Vector3d p, UUID as) {
         NPCPlugin np = NPCPlugin.get();
         if (w == null || np == null || !np.hasRoleName(role)) return null;
         Store<EntityStore> s = w.getEntityStore().getStore();
-        var pair = np.spawnNPC(s, role, null, p, Rotation3f.IDENTITY);
+        UUID id = as != null ? as : UUID.randomUUID();
+        var pair = np.spawnEntity(s, np.getIndex(role), p, Rotation3f.IDENTITY, null,
+                (npc, holder, store) -> holder.putComponent(UUIDComponent.getComponentType(), new UUIDComponent(id)), null);
         Ref<EntityStore> ref = pair == null ? null : pair.first();
-        if (ref == null || !ref.isValid()) return null;
-        UUIDComponent u = s.getComponent(ref, UUIDComponent.getComponentType());
-        return u == null ? null : u.getUuid().toString();
+        return ref != null && ref.isValid() || stored(w, p, id) ? id.toString() : null;
+    }
+
+    /**
+     * Whether a spawn went straight into its chunk's store. Where nobody is near, a chunk is loaded but not running, and the game
+     * puts a new NPC away with it, answering as if there were none; it stands there when somebody comes.
+     */
+    private static boolean stored(World w, Vector3d p, UUID id) {
+        var chunks = w.getChunkStore();
+        int x = (int) Math.floor(p.x), y = (int) Math.floor(p.y), z = (int) Math.floor(p.z);
+        for (int at = Math.max(0, y - 32); at <= Math.min(319, y + 32); at += 32) { // it may have been put a little higher or lower
+            var ref = chunks.getChunkSectionReferenceAtBlock(x, at, z);
+            var away = ref == null || !ref.isValid() ? null : chunks.getStore().getComponent(ref, EntitySection.getComponentType());
+            if (away == null) continue;
+            for (var h : away.getEntityHolders()) {
+                UUIDComponent u = h.getComponent(UUIDComponent.getComponentType());
+                if (u != null && id.equals(u.getUuid())) return true;
+            }
+        }
+        return false;
     }
 
     // ---- nameplates ---------------------------------------------------------------------------------------
@@ -1032,7 +1185,8 @@ final class HytaleHost implements Game {
 
     /** True when the NPC was found (named, or left alone because no name applies); false when it isn't loaded. */
     static boolean nameplateNow(String uuid, String nameKey) {
-        World w = world();
+        World c = Elsewhere.current();
+        World w = c != null ? c : world();
         if (w == null) return false;
         try {
             Ref<EntityStore> ref = w.getEntityRef(UUID.fromString(uuid));
@@ -1097,19 +1251,19 @@ final class HytaleHost implements Game {
 
     @Override
     public String block(String world, int x, int y, int z) {
-        World w = world(world);
+        World w = worldNamed(world);
         return w == null ? null : Blocks.get(w, x, y, z);
     }
 
     @Override
     public boolean setBlock(String world, int x, int y, int z, String block) {
-        World w = world(world);
+        World w = worldNamed(world);
         return w != null && Blocks.set(w, x, y, z, block);
     }
 
     @Override
     public boolean setBlock(String world, int x, int y, int z, String block, int facing) {
-        World w = world(world);
+        World w = worldNamed(world);
         return w != null && Blocks.set(w, x, y, z, block, facing);
     }
 
@@ -1131,7 +1285,7 @@ final class HytaleHost implements Game {
 
     @Override
     public int facing(String world, int x, int y, int z) {
-        World w = world(world);
+        World w = worldNamed(world);
         return w == null ? 0 : Blocks.facing(w, x, y, z);
     }
 
@@ -1159,19 +1313,19 @@ final class HytaleHost implements Game {
 
     @Override
     public boolean isContainer(String world, int x, int y, int z) {
-        World w = world(world);
-        return w != null && Blocks.container(w, x, y, z) != null;
+        World w = worldNamed(world);
+        return w != null && Blocks.isContainer(w, x, y, z);
     }
 
     @Override
     public int emptyContainer(String world, int x, int y, int z) {
-        World w = world(world);
+        World w = worldNamed(world);
         return w == null ? 0 : Blocks.emptyContainer(w, x, y, z);
     }
 
     @Override
     public void loadChunk(String world, int x, int y, int z) {
-        World w = world(world);
+        World w = worldNamed(world);
         if (w != null) Blocks.load(w, x, y, z);
     }
 

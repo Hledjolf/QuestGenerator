@@ -16,14 +16,24 @@ import questgenerator.run.Engine;
  * slot); QuestGenerator never names such a mod.
  * <p>1.3: {@link #activeQuests} and {@link #advanceStep}, for an operator's window that moves a stuck player on
  * (Generous Operator's Quests tab).
+ * <p>1.4: a place may be registered once in each world, and {@link #unregisterPlace(String, String, String)} takes one
+ * world's away.
  */
 public final class QuestGeneratorApi {
     /** The version of these calls. */
-    public static final String API_VERSION = "1.3";
+    public static final String API_VERSION = "1.4";
 
     /** Runs a call on the game thread that owns the quests and waits for it (the adapter's). */
     public interface Runner {
         <T> T call(Supplier<T> work);
+
+        /** Runs a call whose caller needn't wait for it (it changes something and answers nothing). */
+        default void post(Runnable work) {
+            call(() -> {
+                work.run();
+                return null;
+            });
+        }
     }
 
     private static volatile QuestGeneratorApi instance;
@@ -107,16 +117,18 @@ public final class QuestGeneratorApi {
 
     /**
      * Registers a place by name (API 1.1): quests use it as {@code { "anchor": "place", "place": "<modId>/<name>" }}.
-     * Registering the same name again moves it. Quests that need it wait (dormant) until it's registered. Not
+     * Since 1.4 the same name may stand once in each world, as separate places: registering it again in a world moves
+     * that world's (before 1.4, registering it anywhere moved the one). A personal quest means the one in the world its
+     * player is in when it starts, and can't start in a world with none. A shared quest means the default world's, else
+     * the first registered. Quests that need it wait (dormant) until it's registered. Not
      * kept across a restart: register again when your mod starts.
      *
      * @param world the world's name, or null for the default world
      */
     public void registerPlace(String modId, String name, String world, double x, double y, double z) {
-        runner.call(() -> {
+        runner.post(() -> {
             Engine e = engine.get();
             if (e != null) e.registerPlace(modId, name, world, x, y, z);
-            return null;
         });
     }
 
@@ -153,14 +165,26 @@ public final class QuestGeneratorApi {
 
     /** Asks the occasion source again at once (an operator changed the calendar). */
     public void occasionsChanged() {
-        runner.call(() -> {
+        runner.post(() -> {
             Engine e = engine.get();
             if (e != null) e.askOccasions();
-            return null;
         });
     }
 
-    /** Takes a place away again (API 1.1); quests already running keep the position they had. */
+    /**
+     * Takes one world's place away again (API 1.4); the same name in other worlds stays.
+     *
+     * @param world the world's name, or null for the default world
+     */
+    public boolean unregisterPlace(String modId, String name, String world) {
+        Boolean was = runner.call(() -> {
+            Engine e = engine.get();
+            return e != null && e.unregisterPlace(modId, name, world);
+        });
+        return Boolean.TRUE.equals(was);
+    }
+
+    /** Takes a place away again, in every world it stands in (API 1.1); quests already running keep the position they had. */
     public boolean unregisterPlace(String modId, String name) {
         Boolean was = runner.call(() -> {
             Engine e = engine.get();
@@ -175,10 +199,9 @@ public final class QuestGeneratorApi {
      */
     public void questItemReplaced(String playerId, String questMod, String questId, String stepId, String kind,
             String kitOrItemId, long count, String giverName) {
-        runner.call(() -> {
+        runner.post(() -> {
             Engine e = engine.get();
             if (e != null) e.itemReplaced(playerId, questMod, questId, stepId, kind, kitOrItemId, count, giverName);
-            return null;
         });
     }
 }

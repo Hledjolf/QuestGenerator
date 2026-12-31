@@ -1,0 +1,49 @@
+// QuestGenerator's offer window: one quest offered to one player, because another mod's conversation asked for it. Its title,
+// what it's about, why it can't be accepted (when it can't), and the answers as buttons, appended into #Answers from
+// ListRow.ui. The dialogue window (Talk.ui) without its line about chat. A label that wraps never has a fixed height.
+$C = "../Common.ui";
+
+$C.@PageOverlay {}
+
+$C.@Container {
+  Anchor: (Width: 760, Height: 560);
+
+  #Title {
+    Group {
+      $C.@Title {
+        @Text = "Quest offer";
+      }
+    }
+  }
+
+  #Content {
+    LayoutMode: Top;
+
+    Label #Speaker {
+      Text: "";
+      Anchor: (Height: 30, Bottom: 6);
+      Style: (FontSize: 22, RenderBold: true, VerticalAlignment: Center);
+    }
+
+    Label #Line {
+      Text: "";
+      Anchor: (Bottom: 10);
+      Style: (FontSize: 16, TextColor: #ffffff(0.9), Wrap: true);
+    }
+
+    Label #Note {
+      Text: "";
+      Anchor: (Bottom: 8);
+      Style: (FontSize: 13, TextColor: #878e9c, Wrap: true);
+    }
+
+    Group #Answers {
+      FlexWeight: 1;
+      LayoutMode: TopScrolling;
+      ScrollbarStyle: $C.@DefaultScrollbarStyle;
+      Padding: (Right: 8);
+    }
+  }
+}
+
+$C.@BackButton {}

@@ -195,6 +195,69 @@ public final class Director implements Host {
     /** A spot set off from {@code base}, waiting for its area to load so that it can stand on the ground. */
     private record Settling(Instance in, String alias, Pos base, double[] off, long since, long[] asked) {}
 
+    /** The world a run is in: the one it started in, or the default one (a quest for the whole server). */
+    String runWorld(Instance in) {
+        return in != null && in.world != null ? in.world : game.defaultWorld();
+    }
+
+    /** Worlds that weren't there at the last look: since when. */
+    private final Map<String, Long> missing = new LinkedHashMap<>();
+    /** How long a world must have been missing before it counts as gone. */
+    private static final long GONE_AFTER_MILLIS = 10_000;
+
+    @Override
+    public boolean worldGone(String world) {
+        if (world == null || game.hasWorld(world)) {
+            missing.remove(world);
+            return false;
+        }
+        long since = missing.computeIfAbsent(world, w -> game.millis());
+        return game.millis() - since >= GONE_AFTER_MILLIS && game.worldGone(world);
+    }
+
+    /** {@code world-spawn}: the spawn of the run's own world; null while it isn't known. */
+    Pos spawn(Instance in) {
+        return game.worldSpawn(runWorld(in));
+    }
+
+    /**
+     * An alias that can't be filled yet because the game hasn't said something about another world (its spawn, who
+     * stands there): it's tried again at each tick, and counts as still filling until then. A world that isn't
+     * running is never waited for.
+     */
+    void await(Instance in, String alias, String what) {
+        if (!game.hasWorld(runWorld(in))) {
+            log(in, "alias " + alias + ": the world " + runWorld(in) + " isn't running");
+            return;
+        }
+        if (settling.putIfAbsent(settlingKey(in, alias), new Settling(in, alias, null, null, game.millis(), new long[1])) == null) {
+            log(in, "alias " + alias + ": waits for " + what);
+        }
+    }
+
+    /** Tries an awaited alias again; one that hasn't filled in time is given up. */
+    private void retry(String key, Settling s) {
+        Instance in = s.in();
+        settling.remove(key);
+        if (in.alias(s.alias()) != null) return;
+        String v = fill(in, s.alias(), in.aliasNode(s.alias()));
+        if (v != null) {
+            in.fillAlias(s.alias(), v);
+            log(in, "alias " + s.alias() + " = " + v);
+            refilled(in);
+            return;
+        }
+        Settling again = settling.get(key);
+        if (again == null || again.base() != null) return; // found nothing, or waits for its area now
+        if (game.millis() - s.since() < SETTLE_WAIT_MILLIS) {
+            settling.put(key, s);
+            return;
+        }
+        settling.remove(key);
+        log(in, "alias " + s.alias() + ": gave up waiting");
+        refilled(in);
+    }
+
     private final Map<String, Settling> settling = new LinkedHashMap<>();
 
     private static String settlingKey(Instance in, String alias) {
@@ -224,6 +287,10 @@ public final class Director implements Host {
             Settling s = e.getValue();
             if (!s.in().running()) {
                 settling.remove(e.getKey());
+                continue;
+            }
+            if (s.base() == null) {
+                retry(e.getKey(), s);
                 continue;
             }
             Pos p = ground(s.base(), s.off());
@@ -310,6 +377,12 @@ public final class Director implements Host {
     }
 
     @Override
+    public String worldOf(String player) {
+        Pos p = player == null ? null : game.entityPos(player);
+        return p == null ? null : p.world();
+    }
+
+    @Override
     public String homeWorld() {
         return game.defaultWorld();
     }
@@ -336,12 +409,32 @@ public final class Director implements Host {
         return Tri.of(p.distance(pos) <= within);
     }
 
+    /** Whether an event happened in another world than an alias is in (false while either isn't known). */
+    private boolean elsewhere(Instance in, String alias, Event e) {
+        Pos p = where(in, alias);
+        String there = p == null ? null : e.world() != null ? e.world() : worldOf(e.player());
+        return there != null && !there.equals(p.world());
+    }
+
+    @Override
+    public Tri near(Instance in, String alias, Event e, long within) {
+        return e.pos() != null && elsewhere(in, alias, e) ? Tri.FALSE : near(in, alias, e.pos(), within);
+    }
+
+    @Override
+    public Tri inArea(Instance in, String area, Event e) {
+        return e.pos() != null && elsewhere(in, area, e) ? Tri.FALSE : inArea(in, area, e.pos());
+    }
+
     @Override
     public Tri nearPlace(Instance in, String at, String entity, long within) {
-        Pos p = at != null && at.indexOf('/') >= 0 ? place(in, at) : where(in, at);
-        if (p == null) return Tri.FALSE;
+        Pos p = at != null && at.indexOf('/') >= 0 ? null : where(in, at);
+        boolean registered = at != null && at.indexOf('/') >= 0;
+        if (p == null && !registered || registered && engine != null && engine.place(at) == null) return Tri.FALSE;
         Pos me = game.entityPos(entity);
         if (me == null) return Tri.UNKNOWN;
+        if (registered) p = place(in, at, me.world()); // the one in the world they're in
+        if (p == null) return Tri.FALSE;
         return Tri.of(me.world().equals(p.world()) && me.distance(p.xyz()) <= within);
     }
 
@@ -399,12 +492,16 @@ public final class Director implements Host {
                 Pos base = switch (String.valueOf(a.text("anchor"))) {
                     case "player" -> in.starter == null ? null : game.entityPos(in.starter);
                     case "alias" -> where(in, a.text("of"));
-                    case "place" -> place(in, a.text("place"));
+                    case "place" -> place(in, a.text("place"), a.text("world") != null ? a.text("world") : in.world);
                     case "site", "prefab", "nearest" -> {
                         searches.find(in, name, a);
                         yield null; // filled when the map provider answers (sweep)
                     }
-                    default -> game.worldSpawn();
+                    default -> {
+                        Pos s = spawn(in);
+                        if (s == null) await(in, name, "the spawn of the world " + runWorld(in));
+                        yield s;
+                    }
                 };
                 if (base == null || settling(in, name)) return null;
                 double[] off = Things.offset(a);
@@ -431,7 +528,7 @@ public final class Director implements Host {
                 if ("nearest".equals(a.text("fill"))) return nearestNpc(in, name, a);
                 if (!"spawn".equals(a.text("fill"))) return null; // giver: when the player reaches the giver
                 String at = a.text("at");
-                Pos p = at == null || "world-spawn".equals(at) ? game.worldSpawn() : where(in, at);
+                Pos p = spot(in, name, at);
                 if (p == null) return null;
                 String role = Things.role(thingOf(in, a.text("thing")));
                 String id = role == null ? null : spawnNpc(role, p, a.whole("within") == null ? 0 : a.whole("within"), in);
@@ -446,6 +543,14 @@ public final class Director implements Host {
         }
     }
 
+    /** Where an {@code npc} alias's {@code at} is (the run's world's spawn without one), or null, waited for if it's only not known yet. */
+    private Pos spot(Instance in, String name, String at) {
+        if (at != null && !"world-spawn".equals(at)) return where(in, at);
+        Pos p = spawn(in);
+        if (p == null) await(in, name, "the spawn of the world " + runWorld(in));
+        return p;
+    }
+
     /**
      * {@code fill: nearest} on an {@code npc} alias (quest-format.md 6.3): the nearest existing NPC within
      * {@code within} (default 16) of {@code at} whose role fits the thing. With {@code exclusive} (the default), one
@@ -453,7 +558,7 @@ public final class Director implements Host {
      */
     private String nearestNpc(Instance in, String name, Node a) {
         String at = a.text("at");
-        Pos p = at == null || "world-spawn".equals(at) ? game.worldSpawn() : where(in, at);
+        Pos p = spot(in, name, at);
         if (p == null) return null;
         long within = a.whole("within") == null ? 16 : a.whole("within");
         boolean exclusive = !Boolean.FALSE.equals(a.fields().get("exclusive"));
@@ -465,7 +570,11 @@ public final class Director implements Host {
             log(in, "alias " + name + ": the NPC search failed: " + e);
             return null;
         }
-        if (near == null) return null;
+        if (near == null) {
+            // Another world answers a moment later; the default one has nothing more to say.
+            if (!p.world().equals(game.defaultWorld())) await(in, name, "who stands near " + p.text());
+            return null;
+        }
         for (String[] npc : near) {
             if (npc[1] == null || !thingMatches(in, a.text("thing"), npc[1])) continue;
             String id = npc[0];
@@ -476,16 +585,19 @@ public final class Director implements Host {
         return null;
     }
 
-    /** A place: another mod's registered one (a qualified name), or one from the quest's binding. */
-    private Pos place(Instance in, String place) {
+    /**
+     * A place: another mod's registered one (a qualified name) in the world {@code from}, or, with none given, in the
+     * default world or wherever it stands; or one from the quest's binding, in the run's world unless it names one.
+     */
+    private Pos place(Instance in, String place, String from) {
         String world = game.defaultWorld() == null ? "default" : game.defaultWorld();
         if (place != null && place.indexOf('/') >= 0) {
-            Engine.Place r = engine == null ? null : engine.place(place);
+            Engine.Place r = engine == null ? null : from == null ? engine.place(place) : engine.place(place, from);
             return r == null ? null : new Pos(r.world() != null ? r.world() : world, r.x(), r.y(), r.z());
         }
         Binding.Place p = in.binding == null || place == null ? null : in.binding.places().get(place);
         if (p == null || p.at().size() != 3) return null;
-        return new Pos(p.world() != null ? p.world() : world, p.at().get(0), p.at().get(1), p.at().get(2));
+        return new Pos(p.world() != null ? p.world() : runWorld(in) != null ? runWorld(in) : world, p.at().get(0), p.at().get(1), p.at().get(2));
     }
 
     @Override
@@ -496,10 +608,10 @@ public final class Director implements Host {
     @Override
     public void refill(Instance in, String alias) {
         searches.refill(in, alias);
-        // A spot that was waiting for its area to load when the server stopped.
+        // A spot that was waiting for its area to load, or for its world to say where players spawn, when the server stopped.
         Node a = in.quest.aliases().get(alias);
         String anchor = a == null || !"location".equals(a.type()) ? null : a.text("anchor");
-        if (in.alias(alias) != null || !"player".equals(anchor) && !"place".equals(anchor)) return;
+        if (in.alias(alias) != null || !"player".equals(anchor) && !"place".equals(anchor) && !"world-spawn".equals(anchor)) return;
         String v = fill(in, alias, a);
         if (v != null) in.fillAlias(alias, v);
     }
@@ -665,7 +777,7 @@ public final class Director implements Host {
         Node n = a.action();
         Binding.ThingBinding b = thingOf(in, n.text("thing"));
         String area = n.text("in");
-        Pos c = area == null ? game.worldSpawn() : where(in, area);
+        Pos c = area == null ? spawn(in) : where(in, area);
         if (b == null || c == null) {
             log(in, "spawn_items " + n.text("id") + ": nothing spawned (" + (b == null ? "no binding for " + n.text("thing") : "no place") + ")");
             return;
@@ -698,7 +810,7 @@ public final class Director implements Host {
                 }
             }
         }
-        Pos p = at == null ? game.worldSpawn() : where(in, at);
+        Pos p = at == null ? spawn(in) : where(in, at);
         if (role == null || p == null) {
             log(in, "spawn_npcs " + n.text("id") + ": nothing spawned (" + (role == null ? "no role for " + n.text("thing") : "no place") + ")");
             return;
@@ -845,8 +957,8 @@ public final class Director implements Host {
     }
 
     /** A player used a block: a placed chest that's been opened is left as it is at cleanup. */
-    public void touched(int x, int y, int z) {
-        placing.touched(x, y, z);
+    public void touched(String world, int x, int y, int z) {
+        placing.touched(world, x, y, z);
     }
 
     /** Puts back what an author's finished tests left (opened chests); the number put back. */

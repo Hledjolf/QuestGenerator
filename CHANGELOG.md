@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.2 (2026-12-30), Hytale 0.8.3
+
+- **Quests can be played in any world.** A quest belongs to the world it was started in: its blocks, NPCs, items on the ground, places, map markers and Hal's Mapper searches are there. Before, all of that went in the default world, so a quest started anywhere else couldn't find its own barrel.
+- **On a server with more than one world, quests work for players in any of them.** The Quest Log and the constructor open and their buttons answer (the Quest Log froze both worlds for ten seconds at each click), using and talking to NPCs counts, and items are handed in from any world.
+- A quest giver can be placed in any world (`/quest giver place <giver> here`), and leaves it when you send it back or remove it.
+- Standing at a place's coordinates in another world no longer counts as being there, and the Quest Log names the world when your next place is in another one.
+- A player who joins a quest for everyone after it began gets the map markers and lights that are up. Before, only those online when a step began got them. A quest's lights are also back after a restart.
+- An action in a shared quest that is for some players only (`who`) does nothing when that's nobody. Before, it was done for everyone in the quest.
+- An answer in a giver's dialogue does what it says even when the dialogue isn't about a quest. Before, its actions did nothing.
+- `/quest start` says what's missing when a quest can't run on the server. Before, it started, and then waited for ever.
+- A quest whose world is removed (an instance that closed) ends and says so when nothing left of it can be done. Before, it stayed in the Quest Log for good. One you can still finish goes on.
+- When no place can be found for a quest, chat says so once, not twice.
+- `/quest` with a player's name it can't find says it looked in every world, and suggests the nearest name online.
+- A search with `near` starts from that alias, as the format says (it always started from the player).
+- The condition `questgenerator.quest` with `is: available` answers in every world (a few seconds late at most outside the default one), and a condition about a spot or a creature (`block`, or another mod's) is answered in whichever world that is. Before, a quest that waited for one outside the default world could wait for ever.
+- An NPC placed where nobody is near is kept track of. Before, `/quest giver place` said it couldn't be placed, a quest took it for lost, and it turned up later all the same: a second Guide, for one.
+- Sample: Search and sift asks for six blocks of grey stone, so bones you already had no longer end it at once.
+- **For quest writers:** a quest names no world, so the same quest runs in any, and `world-spawn` is the spawn of the world it was started in. To send players to another world, a location on another mod's registered place can say which one (`"anchor": "place", "place": "<mod>/<name>", "world": "<world>"`); a server with an older Quest Generator refuses that field. A place in your quest's own binding that names no world is in the quest's own world too (it was the default world).
+- **For other mods: API 1.4.** The same named place can be registered once in each world, and taken away from one of them (`unregisterPlace` with a world). A quest uses the one in the world its player is in when it starts; where there's none, it can't be started, and the Quest Log says which world has it.
+- **For Hearsay,** a mod of conversations that isn't out yet: a choice in one can open a quest's offer (`Hledjolf:QuestGenerator/offer`), and the talk goes on when the offer closes.
+
 ## 1.2.0 (2026-12-17), Hytale 0.8.3
 
 - **For Hytale 0.8.3.**

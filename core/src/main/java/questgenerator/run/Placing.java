@@ -39,7 +39,7 @@ final class Placing {
     private final List<PendingCleanup> pendingCleanups = new ArrayList<>();
     /** Chunks asked to load for a pending block, and when. */
     private final Map<String, Long> loadAsked = new HashMap<>();
-    /** Blocks players have used (opened) since the server started, by "x,y,z". */
+    /** Blocks players have used (opened) since the server started, by "world x,y,z". */
     private final Set<String> touched = new HashSet<>();
     /** Opened chests from an author's finished test, by author. */
     private final Map<String, List<Leftover>> leftovers = new HashMap<>();
@@ -58,13 +58,13 @@ final class Placing {
         Pos at = d.where(in, n.text("at"));
         Binding.ThingBinding b = Director.thingOf(in, n.text("block"));
         String id = b == null ? null : b.block();
-        String world = d.game.defaultWorld();
-        if (at == null || id == null || world == null) {
+        if (at == null || id == null) {
             d.log(in, "place_block at " + n.pointer() + ": " + (at == null ? "alias " + n.text("at") + " isn't filled" : "no block bound"));
             return true;
         }
-        if (!world.equals(at.world())) {
-            d.log(in, "place_block in world " + at.world() + ": only the default world in this build, skipped");
+        String world = at.world();
+        if (!d.game.hasWorld(world)) {
+            d.log(in, "place_block at " + n.pointer() + ": the world " + world + " isn't running, skipped");
             return true;
         }
         int x = (int) Math.floor(at.x());
@@ -74,7 +74,7 @@ final class Placing {
         String old = d.game.block(world, x, y, z);
         if (old == null) {
             // Not loaded: ask for it (every 30 s at most per chunk), and place it once it is.
-            String chunk = (x >> 5) + "," + (z >> 5);
+            String chunk = world + " " + (x >> 5) + "," + (z >> 5);
             long now = d.game.millis();
             Long asked = loadAsked.get(chunk);
             if (asked == null || now - asked > ASK_EVERY_MILLIS) {
@@ -102,7 +102,7 @@ final class Placing {
         in.recordSpawn(BLOCK_GROUP, here + first + "|" + id);
         // The alias is where the block really went (on the ground, or under it), so "use it at" counts there.
         in.fillAlias(n.text("at"), new Pos(world, x + 0.5, y, z + 0.5).text());
-        d.log(in, "place_block " + id + (n.flag("bury") ? " (buried)" : "") + (turn < 0 ? "" : " facing " + facing + " (" + turn + ")") + " at " + x + "," + y + "," + z + ", was " + old);
+        d.log(in, "place_block " + id + (n.flag("bury") ? " (buried)" : "") + (turn < 0 ? "" : " facing " + facing + " (" + turn + ")") + " at " + x + "," + y + "," + z + (world.equals(d.game.defaultWorld()) ? "" : " in " + world) + ", was " + old);
         if (n.text("fill") != null) {
             if (in.paidBefore.contains(FILL + n.pointer())) {
                 d.log(in, "place_block fill " + n.text("fill") + ": opened before they started over, so it's empty this time");
@@ -204,8 +204,8 @@ final class Placing {
         }
     }
 
-    void touched(int x, int y, int z) {
-        touched.add(x + "," + y + "," + z);
+    void touched(String world, int x, int y, int z) {
+        touched.add(world + " " + x + "," + y + "," + z);
     }
 
     // ---- cleanup ------------------------------------------------------------------------------------------
@@ -243,7 +243,7 @@ final class Placing {
         if (now == null) return false;
         String at = x + "," + y + "," + z;
         // Only a container is opened by being used: a barrel that was searched is cleaned up like any other block.
-        boolean opened = touched.remove(at) && d.game.isContainer(world, x, y, z);
+        boolean opened = touched.remove(world + " " + at) && d.game.isContainer(world, x, y, z);
         // quest-format.md 8: an opened chest is left as the players made it. A test's opened chest stays until
         // the author presses Stop, tries again or leaves.
         if (opened && !in.test && same(placed, now)) {
@@ -292,6 +292,9 @@ final class Placing {
         for (PendingCleanup c : List.copyOf(pendingCleanups)) {
             if (clean(c.in(), c.world(), c.x(), c.y(), c.z(), c.old(), c.placed())) {
                 pendingCleanups.remove(c);
+            } else if (d.worldGone(c.world())) {
+                pendingCleanups.remove(c);
+                d.log(c.in(), "cleanup: " + c.placed() + ": the world " + c.world() + " is gone, and the block with it");
             } else if (now - c.since() > WAIT_MILLIS) {
                 pendingCleanups.remove(c);
                 d.log(c.in(), "cleanup: " + c.placed() + " at " + c.x() + "," + c.y() + "," + c.z() + ": its chunk didn't load within ten minutes; left");

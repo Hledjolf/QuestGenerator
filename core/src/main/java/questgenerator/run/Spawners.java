@@ -57,7 +57,7 @@ final class Spawners {
         if (since == null || d.game.millis() - since < QUIET_MILLIS) return;
         quiet.remove(key);
         d.log(in, "the spawner at " + at.text() + " (" + alias + ") is cleared");
-        for (String p : List.copyOf(in.participants())) e.event(Event.of("clear", p).at(at.xyz()).forInstance(in.id, alias));
+        for (String p : List.copyOf(in.participants())) e.event(Event.of("clear", p).at(at.xyz()).in(at.world()).forInstance(in.id, alias));
     }
 
     private boolean anyoneClose(Instance in, Pos at) {

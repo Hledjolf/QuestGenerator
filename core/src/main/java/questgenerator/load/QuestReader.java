@@ -442,8 +442,14 @@ final class QuestReader {
                     // A qualified name ("<mod id>/<name>") is a place another mod registers at run time (6.2).
                     String place = a.contentId("place", true);
                     if (place != null && place.indexOf('/') < 0) a.refAt(Reading.RefKind.PLACE, place, a.at("place"), Set.of(), null);
+                    // Which world's, for a run that sends its players there; the run's own when it isn't said.
+                    if (a.has("world")) {
+                        if (place != null && place.indexOf('/') < 0) a.invalid("world", "\"world\" goes with another mod's place; the binding's own places say their world there");
+                        else a.str("world", true);
+                    }
                 } else {
                     a.notHere("place", "goes with \"anchor\": \"place\"");
+                    a.notHere("world", "goes with \"anchor\": \"place\"");
                 }
                 if ("site".equals(anchor)) {
                     Object site = a.raw("site");
@@ -507,7 +513,7 @@ final class QuestReader {
                 } else {
                     a.raw("otherwise");
                 }
-                for (String f : new String[] {"of", "place", "site", "prefab", "nearest", "near"}) a.raw(f);
+                for (String f : new String[] {"of", "place", "world", "site", "prefab", "nearest", "near"}) a.raw(f);
                 a.bool("movable", true);
             }
             case "area" -> {

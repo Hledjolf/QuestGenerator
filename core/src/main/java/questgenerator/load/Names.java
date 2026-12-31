@@ -61,6 +61,18 @@ public final class Names {
         return out.size() > most ? java.util.List.copyOf(out.subList(0, most)) : out;
     }
 
+    /**
+     * What an operator is told when no player by that name is online: that every world was searched, and the nearest
+     * name that is online.
+     *
+     * @param uuid whether the command takes a UUID for a player who's away
+     */
+    public static String noPlayer(String given, java.util.Collection<String> online, boolean uuid) {
+        java.util.List<String> near = nearest(given, online, 1);
+        return "No player " + given + " online in any world" + (uuid ? " (or give their UUID)" : "") + "."
+                + (near.isEmpty() ? "" : " Did you mean " + near.get(0) + "?");
+    }
+
     /** How many letters must be added, left out or changed to make one word the other. */
     private static int distance(String a, String b) {
         int[] row = new int[b.length() + 1];

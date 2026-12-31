@@ -34,6 +34,7 @@ public final class Recover {
         Instance in = live(e, fullId, player);
         if (in == null) return "questgenerator.log.not_running";
         if (!canStartOver(e, in, player)) return "questgenerator.log.no_restart";
+        if (!e.worldsFor(e.quest(fullId), player).isEmpty()) return Engine.OTHER_WORLD; // before the run under way ends
         String mode = in.mode != null && e.modeAvailable(fullId, in.mode, player) ? in.mode : null;
         if (in.mode != null && mode == null && e.availableModes(fullId, player).isEmpty()) return "questgenerator.log.no_restart";
         String way = null;
